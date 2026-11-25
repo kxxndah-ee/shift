@@ -9,6 +9,7 @@ Streamlit 기반 '언론사 인사 트래커 (Media Personnel Tracker)'
 """
 
 import os
+import re
 import io
 import time
 import json
@@ -39,7 +40,8 @@ from data_pipeline import (
     RANK_HIERARCHY,
     KNOWN_MEDIA_NAMES,
     is_same_media_company,
-    parse_composite_search_query
+    parse_composite_search_query,
+    clean_search_name
 )
 
 
@@ -896,8 +898,35 @@ with tab_search:
             if mn_submitted:
                 m_clean = mn_media_input.strip()
                 n_clean = mn_name_input.strip()
+
+                # 복합 검색어 감지 및 지능형 분리
+                combined_query = f"{m_clean} {n_clean}".strip()
+                parsed = parse_composite_search_query(combined_query)
+                if parsed.get("media") or parsed.get("name") or parsed.get("dept") or parsed.get("rank"):
+                    m_clean = parsed.get("media", "") or m_clean
+                    n_clean = parsed.get("name", "") or n_clean
+                    d_clean = parsed.get("dept", "")
+                    r_clean = parsed.get("rank", "")
+                else:
+                    d_clean = ""
+                    r_clean = ""
+
+                # 이름 단독 칸에 직급/호칭이나 부서명이 섞인 경우 정제
+                if n_clean:
+                    n_clean = clean_search_name(n_clean)
+
+                # 역할 반전 (매체명 칸에 기자 이름, 기자 이름 칸에 매체명이 들어간 경우 자동 전환)
+                if m_clean and not n_clean:
+                    if not is_media_organization(m_clean) and re.fullmatch(r"[가-힣]{2,4}", m_clean):
+                        m_clean, n_clean = "", m_clean
+                elif m_clean and n_clean:
+                    if is_media_organization(n_clean) and not is_media_organization(m_clean):
+                        m_clean, n_clean = n_clean, m_clean
+
                 st.session_state["filter_mn_media_val"] = m_clean
                 st.session_state["filter_mn_name_val"] = n_clean
+                st.session_state["filter_mn_dept_val"] = d_clean
+                st.session_state["filter_mn_rank_val"] = r_clean
                 st.session_state["deep_search_mn"] = True
 
                 if m_clean or n_clean:
@@ -1053,16 +1082,33 @@ with tab_search:
     elif search_mode == "매체·이름 검색":
         m_val = st.session_state.get("filter_mn_media_val", "")
         n_val = st.session_state.get("filter_mn_name_val", "")
+        d_val = st.session_state.get("filter_mn_dept_val", "")
+        r_val = st.session_state.get("filter_mn_rank_val", "")
+        if n_val:
+            n_val = clean_search_name(n_val)
         active_name = n_val
         if m_val or n_val:
             filtered_reporters = [
-                r for r in db.search_reporters(media=m_val, name=n_val)
+                r for r in db.search_reporters(media=m_val, dept=d_val, rank=r_val, name=n_val)
                 if not is_media_organization(r["name"]) and not is_excluded_department(r.get("current_dept", ""))
             ]
             matched_records = [
-                r for r in db.search_records(media=m_val, name=n_val)
+                r for r in db.search_records(media=m_val, dept=d_val, rank=r_val, name=n_val)
                 if is_media_organization(r.get("media", "")) and (not r.get("article_title") or is_personnel_article_title(r.get("article_title", ""))) and not is_excluded_department(r.get("dept", ""))
             ]
+            # 만약 d_val이나 r_val로 필터링하여 레코드가 0건이지만 매체와 이름으로 매칭되는 레코드가 있다면 완화하여 로드
+            if not matched_records and n_val and (d_val or r_val):
+                fallback_records = [
+                    r for r in db.search_records(media=m_val, name=n_val)
+                    if is_media_organization(r.get("media", "")) and (not r.get("article_title") or is_personnel_article_title(r.get("article_title", ""))) and not is_excluded_department(r.get("dept", ""))
+                ]
+                if fallback_records:
+                    matched_records = fallback_records
+                    if not filtered_reporters:
+                        filtered_reporters = [
+                            r for r in db.search_reporters(media=m_val, name=n_val)
+                            if not is_media_organization(r["name"]) and not is_excluded_department(r.get("current_dept", ""))
+                        ]
         else:
             filtered_reporters = []
             matched_records = []
@@ -1376,11 +1422,52 @@ with tab_search:
 
     # 등록된 언론인 목록 / 인물 선택 및 인사 발령 명단 표시
     if active_name:
+        clean_active = clean_search_name(active_name)
         if search_mode == "매체·이름 검색" and st.session_state.get("filter_mn_media_val", ""):
-            matched_reporters = [r for r in filtered_reporters if active_name in r["name"]]
+            matched_reporters = [r for r in filtered_reporters if clean_active in r["name"] or r["name"] in clean_active or active_name in r["name"]]
         else:
-            matched_reporters = [r for r in filtered_reporters if active_name in r["name"]] if filtered_reporters else [r for r in db.search_reporters(name=active_name) if active_name in r["name"] and not is_media_organization(r["name"]) and not is_excluded_department(r.get("current_dept", ""))]
-        
+            matched_reporters = [r for r in filtered_reporters if clean_active in r["name"] or r["name"] in clean_active or active_name in r["name"]] if filtered_reporters else [r for r in db.search_reporters(name=clean_active) if (clean_active in r["name"] or r["name"] in clean_active) and not is_media_organization(r["name"]) and not is_excluded_department(r.get("current_dept", ""))]
+
+        # 1차 폴백: filtered_reporters가 비어있지만 active_name이 있는 경우
+        if not matched_reporters:
+            name_reps = [r for r in db.search_reporters(name=clean_active) if (clean_active in r["name"] or r["name"] in clean_active) and not is_media_organization(r["name"]) and not is_excluded_department(r.get("current_dept", ""))]
+            target_med = st.session_state.get("filter_mn_media_val", "")
+            if target_med:
+                m_matched = [r for r in name_reps if is_same_media_company(r.get("current_media", ""), target_med)]
+                matched_reporters = m_matched if m_matched else name_reps
+            else:
+                matched_reporters = name_reps
+
+        # 2차 폴백: reporters 테이블 매칭이 없지만 matched_records가 존재하는 경우 즉석 프로필 합성
+        if not matched_reporters and matched_records:
+            reps_by_key = {}
+            for rec in matched_records:
+                r_name = rec.get("name", "").strip()
+                r_media = rec.get("media", "").strip()
+                if not r_name or (clean_active and clean_active not in r_name and r_name not in clean_active):
+                    continue
+                k = (r_name, normalize_media_name(r_media))
+                if k not in reps_by_key:
+                    reps_by_key[k] = []
+                reps_by_key[k].append(rec)
+            for (r_name, r_norm_med), rec_list in reps_by_key.items():
+                sorted_recs = sorted(rec_list, key=lambda x: str(x.get("pub_date", "")))
+                latest = sorted_recs[-1]
+                earliest = sorted_recs[0]
+                rep_id = latest.get("reporter_id") or f"{r_name}_c1_{r_norm_med[:3]}"
+                matched_reporters.append({
+                    "reporter_id": rep_id,
+                    "name": r_name,
+                    "email": latest.get("email", ""),
+                    "current_media": normalize_media_name(latest.get("media", "")),
+                    "current_dept": latest.get("dept", ""),
+                    "current_rank": latest.get("rank_title", ""),
+                    "first_seen": earliest.get("pub_date", ""),
+                    "last_seen": latest.get("pub_date", ""),
+                    "display_label": f"{r_name} : {normalize_media_name(latest.get('media', ''))} {latest.get('dept', '')}",
+                    "updated_at": latest.get("pub_date", "")
+                })
+
         if matched_reporters:
             target_media = st.session_state.get("filter_mn_media_val", "")
             if not target_media:
@@ -1405,10 +1492,18 @@ with tab_search:
                 st.caption(f"'{active_name}' 검색 조건에 부합하는 모든 언론인({len(matched_reporters)}명)입니다. 아래 선택 상자에서 특정 언론인을 선택하시면 해당 인물 1인에 대한 발령 내역과 상세 프로필만 집중하여 확인하실 수 있습니다.")
 
                 # 각 언론인별 실제 발령 기록 사전 로드 (0건 표시 방지)
-                reporter_timelines = {
-                    r["reporter_id"]: db.get_reporter_timeline(r["reporter_id"])
-                    for r in matched_reporters
-                }
+                reporter_timelines = {}
+                for r in matched_reporters:
+                    tl = db.get_reporter_timeline(r["reporter_id"], name=r.get("name", ""), media=r.get("current_media", ""))
+                    if not tl and r.get("name"):
+                        tl = [
+                            rec for rec in matched_records 
+                            if rec.get("name") == r["name"] and (not r.get("current_media") or is_same_media_company(rec.get("media", ""), r["current_media"]))
+                        ]
+                        if not tl:
+                            tl = db.search_records(name=r["name"], media=r.get("current_media", ""))
+                        tl = MediaDatabase.deduplicate_timeline_records(tl, sort_desc=True)
+                    reporter_timelines[r["reporter_id"]] = tl
 
                 df_all_matched = pd.DataFrame([{
                     "성명": r.get("name", ""),
@@ -1619,13 +1714,13 @@ with tab_search:
                             hide_index=True
                         )
 
-                timeline_single = db.get_reporter_timeline(rep_single["reporter_id"])
+                timeline_single = db.get_reporter_timeline(rep_single["reporter_id"], name=rep_single.get("name", ""), media=rep_single.get("current_media", ""))
                 render_single_reporter_profile(rep_single, timeline_single, db, key_suffix="single_0")
 
         else:
             if search_mode == "매체·이름 검색" and st.session_state.get("filter_mn_media_val", ""):
                 m_filter = st.session_state.get("filter_mn_media_val", "")
-                other_reps = [r for r in db.search_reporters(name=active_name) if not is_media_organization(r["name"]) and not is_excluded_department(r.get("current_dept", ""))]
+                other_reps = [r for r in db.search_reporters(name=clean_active) if not is_media_organization(r["name"]) and not is_excluded_department(r.get("current_dept", ""))]
                 if other_reps:
                     render_search_completion_indicator(total_records=len(matched_records), total_reporters=len(other_reps), query_desc=active_name, media_name=m_filter, db=db)
                     other_medias = list(dict.fromkeys([r.get("current_media", "") for r in other_reps if r.get("current_media")]))
@@ -1642,7 +1737,7 @@ with tab_search:
                     </div>
                     """)
                     other_timelines = {
-                        r["reporter_id"]: db.get_reporter_timeline(r["reporter_id"])
+                        r["reporter_id"]: db.get_reporter_timeline(r["reporter_id"], name=r.get("name", ""), media=r.get("current_media", ""))
                         for r in other_reps
                     }
                     df_other = pd.DataFrame([{

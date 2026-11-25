@@ -626,9 +626,37 @@ KNOWN_MEDIA_NAMES: set = {
 }
 
 
+def clean_search_name(name_str: str) -> str:
+    """
+    기자 이름 검색어에 직급명(부장, 차장, 기자 등)이나 부서명이 결합된 경우,
+    순수 2~4글자 한글 성명을 추출합니다.
+    """
+    if not name_str:
+        return ""
+    n = name_str.strip()
+    ranks_to_strip = [
+        "논설주간", "논설위원", "전문기자", "선임기자", "부국장대우", "부국장", "부문장",
+        "국장대우", "국장", "부장대우", "부장", "차장대우", "차장", "팀장", "실장", "본부장", 
+        "대표이사", "대표", "사장", "이사", "상무", "전무", "기자", "위원"
+    ]
+    for rnk in ranks_to_strip:
+        if rnk in n:
+            cand = n.replace(rnk, "").strip()
+            if cand and re.fullmatch(r"[가-힣]{2,4}", cand):
+                n = cand
+                break
+    if " " in n:
+        parts = n.split()
+        for p in parts:
+            if re.fullmatch(r"[가-힣]{2,4}", p) and not any(p.endswith(sfx) for sfx in ["부", "팀", "국", "실", "센터", "단", "소"]):
+                n = p
+                break
+    return n
+
+
 def parse_composite_search_query(q: str) -> Dict[str, str]:
     """
-    '한국경제 건설부동산 부장', '헤럴드경제 김동호', '건설부동산 부장' 등
+    '한국경제 건설부동산 부장', '헤럴드경제 김동호', '건설부동산 부장', '헤럴드경제 산업부 부장 한석희' 등
     복합 검색어를 입력했을 때 매체명, 부서명, 직급명, 기자명을 자동 분리합니다.
     """
     q = q.strip()
@@ -638,7 +666,7 @@ def parse_composite_search_query(q: str) -> Dict[str, str]:
     media, dept, rank, name = "", "", "", ""
     remainder = q
 
-    # 1. 매체명 접두사 감지
+    # 1. 매체명 접두사 감지 (접두사 우선, 미발견 시 전체 포함 매칭)
     for km in sorted(KNOWN_MEDIA_NAMES, key=len, reverse=True):
         if remainder.startswith(km) and (len(remainder) == len(km) or remainder[len(km)] in (" ", "·", "-", "_")):
             media = km
@@ -649,10 +677,17 @@ def parse_composite_search_query(q: str) -> Dict[str, str]:
             remainder = ""
             break
 
+    if not media:
+        for km in sorted(KNOWN_MEDIA_NAMES, key=len, reverse=True):
+            if km in remainder:
+                media = km
+                remainder = remainder.replace(km, "").strip(" ·-_")
+                break
+
     # 2. 직급명 감지
     ranks = [
-        "논설주간", "논설위원", "전문기자", "본부장", "부국장", "선임기자", 
-        "국장", "부장대우", "부장", "차장대우", "차장", "팀장", "위원", 
+        "논설주간", "논설위원", "전문기자", "본부장", "부국장대우", "부국장", "선임기자", "부문장",
+        "국장대우", "국장", "부장대우", "부장", "차장대우", "차장", "팀장", "위원", 
         "대표이사", "대표", "사장", "이사", "상무", "전무", "기자"
     ]
     for r in ranks:
@@ -663,15 +698,27 @@ def parse_composite_search_query(q: str) -> Dict[str, str]:
 
     # 3. 부서명 vs 기자명 분리
     if remainder:
-        if (
-            any(remainder.endswith(suffix) for suffix in ["부", "팀", "국", "실", "센터", "단", "소", "데스크"])
-            or remainder in ["건설부동산", "부동산", "정치", "경제", "사회", "산업", "금융", "증권", "IT", "문화", "국제", "유통", "생활경제", "바이오", "테크"]
-        ):
-            dept = remainder
-        elif len(remainder) in (2, 3, 4) and re.match(r"^[가-힣]+$", remainder):
-            name = remainder
-        else:
-            dept = remainder
+        tokens = remainder.split()
+        if len(tokens) == 1:
+            tok = tokens[0]
+            if (
+                any(tok.endswith(suffix) for suffix in ["부", "팀", "국", "실", "센터", "단", "소", "데스크"])
+                or tok in ["건설부동산", "부동산", "정치", "경제", "사회", "산업", "금융", "증권", "IT", "문화", "국제", "유통", "생활경제", "바이오", "테크"]
+            ):
+                dept = tok
+            elif len(tok) in (2, 3, 4) and re.match(r"^[가-힣]+$", tok):
+                name = tok
+            else:
+                dept = tok
+        elif len(tokens) >= 2:
+            found_name, found_dept = "", ""
+            for tok in tokens:
+                if not found_name and len(tok) in (2, 3, 4) and re.match(r"^[가-힣]+$", tok) and not any(tok.endswith(sfx) for sfx in ["부", "팀", "국", "실", "센터", "단", "소"]) and tok not in ["건설부동산", "부동산", "정치", "경제", "사회", "산업", "금융", "증권", "IT", "문화", "국제", "유통", "바이오"]:
+                    found_name = tok
+                elif not found_dept:
+                    found_dept = tok
+            name = found_name
+            dept = found_dept
 
     return {"media": media, "dept": dept, "rank": rank, "name": name}
 
@@ -4488,9 +4535,13 @@ class MediaDatabase:
                 cnt = row[0] if row else 0
                 max_date = str(row[1]) if (row and row[1]) else ""
 
-                # 초고속 CPU 절약 검증: 이미 DB에 60,000건 이상의 전체 아카이브가 구축되어 있는 경우
+                cursor.execute("SELECT COUNT(*) FROM reporters")
+                rep_cnt_row = cursor.fetchone()
+                rep_cnt = rep_cnt_row[0] if rep_cnt_row else 0
+
+                # 초고속 CPU 절약 검증: 이미 DB에 60,000건 이상의 전체 아카이브 및 20,000명 이상의 인물 마스터가 구축되어 있는 경우
                 # 대용량 gzip 압축 해제 및 json.load를 전면 건너뛰어 CPU 사용량을 0%로 유지합니다.
-                if not force and cnt >= 60000 and max_date >= "2026-01-01":
+                if not force and cnt >= 60000 and rep_cnt >= 20000 and max_date >= "2026-01-01":
                     return {"inserted_records": 0, "status": "already_up_to_date", "total_records": cnt}
 
                 with gzip.open(resolved_path, "rt", encoding="utf-8") as f:
@@ -4507,7 +4558,7 @@ class MediaDatabase:
                 else:
                     return {"inserted_records": 0, "status": "invalid_seed_format"}
 
-                if not force and cnt >= len(seed_records) and max_date >= "2026-01-01":
+                if not force and cnt >= len(seed_records) and rep_cnt >= 20000 and max_date >= "2026-01-01":
                     return {"inserted_records": 0, "status": "already_up_to_date", "total_records": cnt}
 
                 cursor.execute("SELECT pub_date, media, name, dept, rank_title FROM personnel_records")
@@ -4554,6 +4605,30 @@ class MediaDatabase:
                             first_seen = MIN(reporters.first_seen, excluded.first_seen),
                             last_seen = MAX(reporters.last_seen, excluded.last_seen)
                     """, rep_rows)
+
+                # reporters 테이블이 여전히 비어있는 경우(구버전 시드 등), personnel_records로부터 0.17초 즉시 자동 집계 및 동기화
+                cursor.execute("SELECT COUNT(*) FROM reporters")
+                cur_rep_cnt = cursor.fetchone()[0]
+                if cur_rep_cnt == 0:
+                    cursor.execute("""
+                        INSERT OR IGNORE INTO reporters (
+                            reporter_id, name, email, current_media, current_dept, current_rank,
+                            first_seen, last_seen, display_label
+                        )
+                        SELECT 
+                            COALESCE(NULLIF(pr.reporter_id, ''), pr.name || '_c1_' || SUBSTR(pr.media, 1, 3)) as rep_id,
+                            pr.name,
+                            COALESCE(pr.email, ''),
+                            pr.media as current_media,
+                            pr.dept as current_dept,
+                            pr.rank_title as current_rank,
+                            MIN(pr.pub_date) as first_seen,
+                            MAX(pr.pub_date) as last_seen,
+                            pr.name || ' : ' || pr.media || ' ' || pr.dept as display_label
+                        FROM personnel_records pr
+                        WHERE pr.name IS NOT NULL AND pr.name != ''
+                        GROUP BY rep_id
+                    """)
 
                 if seed_changes:
                     cursor.execute("SELECT reporter_id, from_media, to_media, to_date FROM job_changes")
@@ -4824,15 +4899,27 @@ class MediaDatabase:
             row = cursor.fetchone()
             return dict(row) if row else None
 
-    def get_reporter_timeline(self, reporter_id: str) -> List[Dict[str, Any]]:
+    def get_reporter_timeline(self, reporter_id: str, name: str = "", media: str = "") -> List[Dict[str, Any]]:
         with self.get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
-                SELECT * FROM personnel_records
-                WHERE reporter_id = ?
-                ORDER BY pub_date ASC, id ASC
-            """, (reporter_id,))
-            rows = [dict(row) for row in cursor.fetchall()]
+            rows = []
+            if reporter_id:
+                cursor.execute("""
+                    SELECT * FROM personnel_records
+                    WHERE reporter_id = ?
+                    ORDER BY pub_date ASC, id ASC
+                """, (reporter_id,))
+                rows = [dict(row) for row in cursor.fetchall()]
+            if not rows and name:
+                q = "SELECT * FROM personnel_records WHERE name = ?"
+                p = [name]
+                if media:
+                    m_sql, m_p = self._build_media_sql_condition("media", media)
+                    q += f" AND {m_sql}"
+                    p.extend(m_p)
+                q += " ORDER BY pub_date ASC, id ASC"
+                cursor.execute(q, p)
+                rows = [dict(row) for row in cursor.fetchall()]
             return self.deduplicate_timeline_records(rows, sort_desc=True)
 
     @staticmethod
@@ -4902,6 +4989,35 @@ class MediaDatabase:
         return sql, params
 
     def search_reporters(self, name: str = "", media: str = "", dept: str = "", rank: str = "") -> List[Dict[str, Any]]:
+        # 1. name과 media의 역할 교차 또는 복합 입력 자동 보정
+        if name and not media:
+            if any(is_same_media_company(name, km) for km in KNOWN_MEDIA_NAMES) or name in KNOWN_MEDIA_NAMES:
+                media, name = name, ""
+        elif name and media:
+            if (any(is_same_media_company(name, km) for km in KNOWN_MEDIA_NAMES) or name in KNOWN_MEDIA_NAMES) and not (any(is_same_media_company(media, km) for km in KNOWN_MEDIA_NAMES) or media in KNOWN_MEDIA_NAMES):
+                media, name = name, media
+
+        # 2. media에 기자명이 섞여 들어간 경우 (예: media="헤럴드경제 한석희")
+        if media and not name:
+            parsed_m = parse_composite_search_query(media)
+            if parsed_m.get("media") and parsed_m.get("name"):
+                media = parsed_m["media"]
+                name = parsed_m["name"]
+                if not dept and parsed_m.get("dept"):
+                    dept = parsed_m["dept"]
+                if not rank and parsed_m.get("rank"):
+                    rank = parsed_m["rank"]
+
+        # 3. name에 직급/부서/호칭이 섞여 들어간 경우 정제
+        if name:
+            clean_n = clean_search_name(name)
+            if not rank:
+                for rnk in ["논설위원", "전문기자", "선임기자", "부국장", "본부장", "국장", "부장", "차장", "팀장", "실장", "대표", "위원"]:
+                    if rnk in name and rnk not in clean_n:
+                        rank = rnk
+                        break
+            name = clean_n
+
         # 복합 검색어 자동 분리 (예: media="뉴스1 건설부동산" -> media="뉴스1", dept="건설부동산")
         if media and not dept:
             m_chk = media.strip()
@@ -5155,9 +5271,97 @@ class MediaDatabase:
 
             query += " ORDER BY r.last_seen DESC"
             cursor.execute(query, params)
-            return [dict(row) for row in cursor.fetchall()]
+            rows = [dict(row) for row in cursor.fetchall()]
+
+            if name:
+                existing_reps_keys = {(r.get("name"), normalize_media_name(r.get("current_media", ""))) for r in rows}
+                pr_query = "SELECT * FROM personnel_records WHERE name LIKE ?"
+                pr_params = [f"%{name}%"]
+                if media:
+                    m_sql, m_params = self._build_media_sql_condition("media", media)
+                    pr_query += f" AND {m_sql}"
+                    pr_params.extend(m_params)
+                pr_query += " ORDER BY pub_date DESC, id DESC LIMIT 500"
+                cursor.execute(pr_query, pr_params)
+                pr_rows = [dict(r) for r in cursor.fetchall()]
+                if pr_rows:
+                    grouped_by_media = {}
+                    for pr in pr_rows:
+                        pr_name = pr.get("name", "").strip()
+                        pr_med = normalize_media_name(pr.get("media", ""))
+                        if not pr_name or (pr_name, pr_med) in existing_reps_keys:
+                            continue
+                        k = (pr_name, pr_med)
+                        if k not in grouped_by_media:
+                            grouped_by_media[k] = []
+                        grouped_by_media[k].append(pr)
+
+                    for (pr_name, pr_med), p_list in grouped_by_media.items():
+                        sorted_p = sorted(p_list, key=lambda x: str(x.get("pub_date", "")))
+                        latest = sorted_p[-1]
+                        earliest = sorted_p[0]
+                        rep_id = latest.get("reporter_id") or f"{pr_name}_c1_{pr_med[:3]}"
+                        new_rep = {
+                            "reporter_id": rep_id,
+                            "name": pr_name,
+                            "email": latest.get("email", ""),
+                            "current_media": pr_med,
+                            "current_dept": latest.get("dept", ""),
+                            "current_rank": latest.get("rank_title", ""),
+                            "first_seen": earliest.get("pub_date", ""),
+                            "last_seen": latest.get("pub_date", ""),
+                            "display_label": f"{pr_name} : {pr_med} {latest.get('dept', '')}",
+                            "updated_at": latest.get("pub_date", "")
+                        }
+                        rows.append(new_rep)
+                        existing_reps_keys.add((pr_name, pr_med))
+                        try:
+                            cursor.execute("""
+                                INSERT OR IGNORE INTO reporters 
+                                (reporter_id, name, email, current_media, current_dept, current_rank, first_seen, last_seen, display_label)
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """, (
+                                rep_id, pr_name, latest.get("email", ""), pr_med,
+                                latest.get("dept", ""), latest.get("rank_title", ""),
+                                earliest.get("pub_date", ""), latest.get("pub_date", ""),
+                                f"{pr_name} : {pr_med} {latest.get('dept', '')}"
+                            ))
+                            conn.commit()
+                        except Exception:
+                            pass
+
+            return rows
 
     def search_records(self, name: str = "", media: str = "", dept: str = "", rank: str = "", limit: int = 25000) -> List[Dict[str, Any]]:
+        # 1. name과 media의 역할 교차 또는 복합 입력 자동 보정
+        if name and not media:
+            if any(is_same_media_company(name, km) for km in KNOWN_MEDIA_NAMES) or name in KNOWN_MEDIA_NAMES:
+                media, name = name, ""
+        elif name and media:
+            if (any(is_same_media_company(name, km) for km in KNOWN_MEDIA_NAMES) or name in KNOWN_MEDIA_NAMES) and not (any(is_same_media_company(media, km) for km in KNOWN_MEDIA_NAMES) or media in KNOWN_MEDIA_NAMES):
+                media, name = name, media
+
+        # 2. media에 기자명이 섞여 들어간 경우 (예: media="헤럴드경제 한석희")
+        if media and not name:
+            parsed_m = parse_composite_search_query(media)
+            if parsed_m.get("media") and parsed_m.get("name"):
+                media = parsed_m["media"]
+                name = parsed_m["name"]
+                if not dept and parsed_m.get("dept"):
+                    dept = parsed_m["dept"]
+                if not rank and parsed_m.get("rank"):
+                    rank = parsed_m["rank"]
+
+        # 3. name에 직급/부서/호칭이 섞여 들어간 경우 정제
+        if name:
+            clean_n = clean_search_name(name)
+            if not rank:
+                for rnk in ["논설위원", "전문기자", "선임기자", "부국장", "본부장", "국장", "부장", "차장", "팀장", "실장", "대표", "위원"]:
+                    if rnk in name and rnk not in clean_n:
+                        rank = rnk
+                        break
+            name = clean_n
+
         # 복합 검색어 자동 분리 (예: media="뉴스1 건설부동산" -> media="뉴스1", dept="건설부동산")
         if media and not dept:
             m_chk = media.strip()
