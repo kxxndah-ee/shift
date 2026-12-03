@@ -936,7 +936,10 @@ class PersonnelRegexParser:
             return None
         if not re.fullmatch(r"[가-힣]{2,4}", name):
             return None
-        if name in STOPWORDS or name in ["보직발령", "정기인사", "인사발령", "조직개편", "보직변경", "승진인사", "정기승진", "보직임명"]:
+        if name in STOPWORDS or name in [
+            "보직발령", "정기인사", "인사발령", "조직개편", "보직변경", "승진인사", "정기승진", "보직임명",
+            "기자상", "기자연수", "승격", "편집인", "심의위원", "편집위원", "변경", "인티즌"
+        ]:
             return None
         if name in [
             "직무대행", "권한대행", "직대", "내정자", "내정", "상임고문", "고문", "전무이사", "상무이사", "상무보",
@@ -1188,7 +1191,8 @@ class PersonnelRegexParser:
                     item_clean = item
 
                 # 0) 타부서/이전 소속 괄호 정보 추출 (예: 사회부장 홍길동 (전 경제부장), 정치부 차장 김철수(원소속: 사회부))
-                former_match = re.search(r"\((?:전|원소속|구)\s*([가-힣\w\s·-]+?)\)", item_clean)
+                # 주의: '(전무)' 등 직급명이 '(전 무)'로 오인되지 않도록 '전'/'구' 뒤에 공백 또는 콜론을 요구
+                former_match = re.search(r"\((?:전[\s:]+|원소속[\s:]*|구[\s:]+)([가-힣\w\s·-]+?)\)", item_clean)
                 former_dept_raw = former_match.group(1).strip() if former_match else ""
 
                 # 0-1) 괄호 내 병기 직급 보존 (예: 산업부장(부국장) 권일구, 생활경제부장(부국장대우) 오승범)
@@ -4572,6 +4576,12 @@ class MediaDatabase:
         try:
             with self.get_connection() as conn:
                 cursor = conn.cursor()
+                # 기존 DB에 가짜 인명 노이즈('기자상', '기자연수', '승격', '변경')가 남아있으면 즉시 정화
+                cursor.execute("DELETE FROM personnel_records WHERE name IN ('기자상', '기자연수', '승격', '변경')")
+                if cursor.rowcount > 0:
+                    cursor.execute("DELETE FROM reporters WHERE name IN ('기자상', '기자연수', '승격', '변경')")
+                    conn.commit()
+
                 cursor.execute("SELECT COUNT(*), MAX(pub_date) FROM personnel_records")
                 row = cursor.fetchone()
                 cnt = row[0] if row else 0
@@ -4581,9 +4591,9 @@ class MediaDatabase:
                 rep_cnt_row = cursor.fetchone()
                 rep_cnt = rep_cnt_row[0] if rep_cnt_row else 0
 
-                # 초고속 CPU 절약 검증: 이미 DB에 68,080건 이상의 최신 아카이브(2026-12 이후) 및 30,000명 이상의 인물 마스터가 구축되어 있는 경우
+                # 초고속 CPU 절약 검증: 이미 DB에 67,000건 이상의 최신 아카이브(2026-12 이후) 및 30,000명 이상의 인물 마스터가 구축되어 있는 경우
                 # 대용량 gzip 압축 해제 및 json.load를 전면 건너뛰어 CPU 사용량을 0%로 유지합니다.
-                if not force and cnt >= 68080 and rep_cnt >= 30000 and max_date >= "2026-12-01":
+                if not force and cnt >= 67000 and rep_cnt >= 30000 and max_date >= "2026-12-01":
                     return {"inserted_records": 0, "status": "already_up_to_date", "total_records": cnt}
 
                 with gzip.open(resolved_path, "rt", encoding="utf-8") as f:
