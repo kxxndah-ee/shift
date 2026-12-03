@@ -543,19 +543,32 @@ def render_html(html_content: str):
 
 DB_FILE = "media_tracker.db"
 
-# Streamlit Community Cloud 자원 최적화: 싱글톤 DB 연결 캐싱
+
+def _get_seed_signature() -> str:
+    seed_p = Path(__file__).parent / "data" / "archive_seed.json.gz"
+    try:
+        if seed_p.exists():
+            st_info = seed_p.stat()
+            return f"{st_info.st_size}_{int(st_info.st_mtime)}"
+    except Exception:
+        pass
+    return "no_seed"
+
+
+# Streamlit Community Cloud 자원 최적화: 시드 파일 변경 시 자동 무효화되는 싱글톤 DB 연결 캐싱
 @st.cache_resource
-def get_database() -> MediaDatabase:
+def get_database(seed_sig: str) -> MediaDatabase:
     return MediaDatabase(DB_FILE, auto_seed=True)
 
-db = get_database()
+_seed_sig = _get_seed_signature()
+db = get_database(_seed_sig)
 
-# Streamlit Community Cloud CPU 자원 최적화 캐싱 (10분 캐시 유지)
+# Streamlit Community Cloud CPU 자원 최적화 캐싱 (시드 변경 시 자동 갱신, 10분 캐시 유지)
 @st.cache_data(ttl=600)
-def get_cached_stats():
+def get_cached_stats(seed_sig: str):
     return db.get_stats()
 
-stats = get_cached_stats()
+stats = get_cached_stats(_seed_sig)
 
 
 def display_search_progress(
@@ -1840,10 +1853,17 @@ with tab_search:
                 d_all_min = min(d_all_dates)[:7] if d_all_dates else ""
                 d_all_max = max(d_all_dates)[:7] if d_all_dates else ""
                 dep_label = f"{m_val} {d_val}".strip()
-                st.info(
-                    f"'{dep_label}' 부서의 '{r_val}' 직급 발령({len(unique_matched)}건) 외에도, "
-                    f"과거 부서장/데스크(팀장, 차장대우 등)를 포함한 동일 부서 역대 발령 총 {len(dept_all_unique)}건({d_all_min} ~ {d_all_max})이 아카이브에 보유되어 있습니다."
-                )
+                if r_val.strip() == "기자":
+                    st.info(
+                        f"'{dep_label}' 부서의 '기자(평기자)' 직급 발령({len(unique_matched)}건) 외에도, "
+                        f"최근 보직 인사(부장·차장·부국장 등)를 포함한 동일 부서 역대 전체 발령 총 {len(dept_all_unique)}건({d_all_min} ~ {d_all_max})이 아카이브에 보유되어 있습니다. "
+                        f"(참고: 언론사 공식 [인사] 기사는 주로 부장·차장 등 보직 인사 위주로 보도됩니다.)"
+                    )
+                else:
+                    st.info(
+                        f"'{dep_label}' 부서의 '{r_val}' 직급 발령({len(unique_matched)}건) 외에도, "
+                        f"과거 부서장/데스크(팀장, 차장대우 등)를 포함한 동일 부서 역대 발령 총 {len(dept_all_unique)}건({d_all_min} ~ {d_all_max})이 아카이브에 보유되어 있습니다."
+                    )
                 show_dept_all = st.checkbox(
                     f"'{d_val}' 부서 역대 전체 직급(팀장·차장 등 {len(dept_all_unique)}건) 함께 보기",
                     value=False,

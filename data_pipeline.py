@@ -19,6 +19,7 @@ import sqlite3
 import datetime
 import json
 import gzip
+import hashlib
 from typing import List, Dict, Tuple, Optional, Any, Set
 from urllib.parse import quote
 import pandas as pd
@@ -4547,6 +4548,19 @@ class MediaDatabase:
                     payload[tbl] = [dict(row) for row in cursor.fetchall()]
             with gzip.open(target_path, "wt", encoding="utf-8") as f:
                 json.dump(payload, f, ensure_ascii=False)
+            try:
+                h = hashlib.sha256()
+                with open(target_path, "rb") as hf:
+                    for chunk in iter(lambda: hf.read(1 << 20), b""):
+                        h.update(chunk)
+                seed_hash = h.hexdigest()
+                with self.get_connection() as conn:
+                    cur = conn.cursor()
+                    cur.execute("CREATE TABLE IF NOT EXISTS seed_meta (k TEXT PRIMARY KEY, v TEXT)")
+                    cur.execute("INSERT OR REPLACE INTO seed_meta (k, v) VALUES ('seed_sha256', ?)", (seed_hash,))
+                    conn.commit()
+            except Exception:
+                pass
             return len(payload.get("personnel_records", []))
         except Exception as e:
             print(f"[dump_seed_data error] {e}")
@@ -4574,8 +4588,20 @@ class MediaDatabase:
             return {"inserted_records": 0, "status": "no_seed_file"}
 
         try:
+            # 시드 파일 SHA256 해시 계산 (~15ms): 새 시드 배포 시 Streamlit Cloud 워밍 컨테이너에서도 즉시 감지
+            h_obj = hashlib.sha256()
+            with open(resolved_path, "rb") as hf:
+                for chunk in iter(lambda: hf.read(1 << 20), b""):
+                    h_obj.update(chunk)
+            current_seed_hash = h_obj.hexdigest()
+
             with self.get_connection() as conn:
                 cursor = conn.cursor()
+                cursor.execute("CREATE TABLE IF NOT EXISTS seed_meta (k TEXT PRIMARY KEY, v TEXT)")
+                cursor.execute("SELECT v FROM seed_meta WHERE k = 'seed_sha256'")
+                meta_row = cursor.fetchone()
+                stored_seed_hash = meta_row[0] if meta_row else ""
+
                 # 기존 DB에 가짜 인명 노이즈('기자상', '기자연수', '승격', '변경')가 남아있으면 즉시 정화
                 cursor.execute("DELETE FROM personnel_records WHERE name IN ('기자상', '기자연수', '승격', '변경')")
                 if cursor.rowcount > 0:
@@ -4591,9 +4617,8 @@ class MediaDatabase:
                 rep_cnt_row = cursor.fetchone()
                 rep_cnt = rep_cnt_row[0] if rep_cnt_row else 0
 
-                # 초고속 CPU 절약 검증: 이미 DB에 67,000건 이상의 최신 아카이브(2026-12 이후) 및 30,000명 이상의 인물 마스터가 구축되어 있는 경우
-                # 대용량 gzip 압축 해제 및 json.load를 전면 건너뛰어 CPU 사용량을 0%로 유지합니다.
-                if not force and cnt >= 67000 and rep_cnt >= 30000 and max_date >= "2026-12-01":
+                # 초고속 CPU 절약 검증: 시드 해시가 일치하고 DB가 완전히 구축되어 있으면 gzip 해제 전면 생략
+                if not force and stored_seed_hash == current_seed_hash and cnt >= 60000 and rep_cnt >= 20000:
                     return {"inserted_records": 0, "status": "already_up_to_date", "total_records": cnt}
 
                 with gzip.open(resolved_path, "rt", encoding="utf-8") as f:
@@ -4610,8 +4635,16 @@ class MediaDatabase:
                 else:
                     return {"inserted_records": 0, "status": "invalid_seed_format"}
 
-                if not force and cnt >= len(seed_records) and rep_cnt >= 30000 and max_date >= "2026-12-01":
-                    return {"inserted_records": 0, "status": "already_up_to_date", "total_records": cnt}
+                # 워밍 컨테이너에서 새 시드가 배포된 경우(해시 불일치): 기존 노이즈 레코드를 정리하고 최신 시드로 깔끔하게 동기화
+                # 단, 시드보다 더 최신 날짜의 실시간 수집 레코드는 보존
+                seed_max_date = max((str(r.get("pub_date", "")) for r in seed_records), default="")
+                if cnt > 0 and stored_seed_hash != current_seed_hash:
+                    if seed_max_date:
+                        cursor.execute("DELETE FROM personnel_records WHERE pub_date <= ?", (seed_max_date,))
+                    else:
+                        cursor.execute("DELETE FROM personnel_records")
+                    cursor.execute("DELETE FROM reporters")
+                    cursor.execute("DELETE FROM job_changes")
 
                 cursor.execute("SELECT pub_date, media, name, dept, rank_title FROM personnel_records")
                 existing_keys = {tuple(row) for row in cursor.fetchall()}
@@ -4705,6 +4738,7 @@ class MediaDatabase:
                             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """, jc_rows)
 
+                cursor.execute("INSERT OR REPLACE INTO seed_meta (k, v) VALUES ('seed_sha256', ?)", (current_seed_hash,))
                 conn.commit()
 
             self.purge_excluded_department_records()
@@ -5514,41 +5548,34 @@ class MediaDatabase:
             if rank:
                 clean_r = rank.strip()
                 if clean_r == "기자":
-                    # 기사에 부장, 차장 등 관리직 언급이 없으면 모두 '기자'로 간주하여 직급 미언급 인물 전원 분석 대상 포함
+                    # 관리직 직급(실장·과장·총괄·부장·차장·국장 등)은 배제하고, 순수 '기자' 또는 직급 미표기 평기자만 포함
                     query += """ AND (
-                        rank_title LIKE '%기자%' 
-                        OR rank_title IS NULL 
-                        OR rank_title = '' 
-                        OR rank_title = '미표기' 
-                        OR rank_level <= 2 
-                        OR (
-                            rank_title NOT LIKE '%부장%' 
-                            AND rank_title NOT LIKE '%차장%' 
-                            AND rank_title NOT LIKE '%국장%' 
-                            AND rank_title NOT LIKE '%팀장%' 
-                            AND rank_title NOT LIKE '%실장%' 
-                            AND rank_title NOT LIKE '%본부장%' 
-                            AND rank_title NOT LIKE '%대표%' 
-                            AND rank_title NOT LIKE '%사장%' 
-                            AND rank_title NOT LIKE '%주필%' 
-                            AND rank_title NOT LIKE '%논설%'
-                            AND rank_title NOT LIKE '%위원%'
+                        (
+                            rank_title LIKE '%기자%' 
+                            OR rank_title IS NULL 
+                            OR rank_title = '' 
+                            OR rank_title = '미표기'
                         )
-                        OR (
-                            raw_text NOT LIKE '%부장%' 
-                            AND raw_text NOT LIKE '%차장%' 
-                            AND raw_text NOT LIKE '%국장%' 
-                            AND raw_text NOT LIKE '%팀장%' 
-                            AND raw_text NOT LIKE '%실장%' 
-                            AND raw_text NOT LIKE '%본부장%' 
-                            AND raw_text NOT LIKE '%대표%' 
-                            AND raw_text NOT LIKE '%사장%' 
-                            AND raw_text NOT LIKE '%주필%' 
-                            AND raw_text NOT LIKE '%논설%'
-                            AND raw_text NOT LIKE '%위원%'
-                            AND raw_text NOT LIKE '%대우%'
-                            AND raw_text NOT LIKE '%〃%'
-                        )
+                        AND COALESCE(rank_title, '') NOT LIKE '%부장%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%차장%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%국장%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%팀장%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%실장%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%본부장%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%대표%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%사장%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%이사%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%상무%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%전무%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%주필%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%논설%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%위원%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%과장%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%총괄%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%단장%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%소장%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%데스크%'
+                        AND COALESCE(rank_title, '') NOT LIKE '%에디터%'
                     )"""
                 else:
                     r_sql, r_p = self._build_rank_sql_condition(["rank_title", "dept"], rank)
