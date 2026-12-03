@@ -610,7 +610,12 @@ def render_search_completion_indicator(total_records: int, total_reporters: int 
         try:
             info = db.get_media_archive_info(media_name)
             if info.get("is_specific_media"):
-                arch_span_txt = f"{info['media']} 아카이브 ({info['min_year']}년 ~ {info['max_year']}년)"
+                act_yrs = info.get("active_years", 0)
+                cnt_all = info.get("count", 0)
+                if act_yrs > 0 and cnt_all > 0:
+                    arch_span_txt = f"{info['media']} 아카이브 ({info['min_year']}년 ~ {info['max_year']}년 · 전체 {cnt_all:,}건 / {act_yrs}개 연도)"
+                else:
+                    arch_span_txt = f"{info['media']} 아카이브 ({info['min_year']}년 ~ {info['max_year']}년)"
         except Exception:
             pass
 
@@ -618,7 +623,7 @@ def render_search_completion_indicator(total_records: int, total_reporters: int 
     <div style="display:flex; align-items:center; justify-content:space-between; margin-top:8px; margin-bottom:14px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:10px 16px;">
         <div style="display:flex; align-items:center; gap:10px;">
             <span class="badge badge-normal" style="font-weight:700; background:#EEF2FF; color:#4F46E5; border:1px solid #C7D2FE; padding:3px 10px; border-radius:6px; font-size:0.85rem;">탐색 완료 (100%)</span>
-            <span style="font-size:0.9rem; color:#1E293B; font-weight:600;">마스터 아카이브(67,000+건) 및 실시간 포털 탐색 완료{desc_txt}</span>
+            <span style="font-size:0.9rem; color:#1E293B; font-weight:600;">마스터 아카이브(68,000+건) 및 실시간 포털 탐색 완료{desc_txt}</span>
         </div>
         <div style="font-size:0.85rem; color:#64748B;">
             총 <b>{total_records}</b>건 발령 기록 확인{rep_txt} · {arch_span_txt}
@@ -1894,13 +1899,15 @@ with tab_search:
                 m_arch_min = media_info.get("min_year", "")
                 m_arch_max = media_info.get("max_year", "")
                 m_arch_count = media_info.get("count", 0)
+                m_active_yrs = media_info.get("active_years", 0)
                 is_filtered_subset = bool(d_val or r_val or (len(unique_matched) < m_arch_count))
                 arch_card_title = "매체 아카이브 기간"
                 arch_card_value = f"{m_arch_min} ~ {m_arch_max}년"
+                yr_info = f"보유 {m_arch_count:,}건 · {m_active_yrs}개 연도" if m_active_yrs else f"보유 {m_arch_count:,}건"
                 if is_filtered_subset and d_min and d_max:
-                    arch_card_sub = f"검색 발령: {d_min} ~ {d_max} ({len(unique_matched)}건)"
+                    arch_card_sub = f"{yr_info} | 검색: {d_min}~{d_max}"
                 else:
-                    arch_card_sub = media_info.get("desc", "공식 인사 아카이브 전수 보유")
+                    arch_card_sub = yr_info
             else:
                 arch_card_title = "검색 발령 발생 기간"
                 arch_card_value = f"{d_min} ~ {d_max}" if (d_min and d_max) else "전체 기간"
@@ -2116,13 +2123,15 @@ with tab_search:
                 m_arch_min = media_info.get("min_year", "")
                 m_arch_max = media_info.get("max_year", "")
                 m_arch_count = media_info.get("count", 0)
+                m_active_yrs = media_info.get("active_years", 0)
                 is_filtered_subset = bool(mn_n or (len(unique_matched) < m_arch_count))
                 arch_card_title = "매체 아카이브 기간"
                 arch_card_value = f"{m_arch_min} ~ {m_arch_max}년"
+                yr_info = f"보유 {m_arch_count:,}건 · {m_active_yrs}개 연도" if m_active_yrs else f"보유 {m_arch_count:,}건"
                 if is_filtered_subset and d_min and d_max:
-                    arch_card_sub = f"검색 발령: {d_min} ~ {d_max} ({len(unique_matched)}건)"
+                    arch_card_sub = f"{yr_info} | 검색: {d_min}~{d_max}"
                 else:
-                    arch_card_sub = media_info.get("desc", "공식 인사 아카이브 전수 보유")
+                    arch_card_sub = yr_info
             else:
                 arch_card_title = "검색 발령 발생 기간"
                 arch_card_value = f"{d_min} ~ {d_max}" if (d_min and d_max) else "전체 기간"

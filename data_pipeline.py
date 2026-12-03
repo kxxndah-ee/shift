@@ -4581,9 +4581,9 @@ class MediaDatabase:
                 rep_cnt_row = cursor.fetchone()
                 rep_cnt = rep_cnt_row[0] if rep_cnt_row else 0
 
-                # 초고속 CPU 절약 검증: 이미 DB에 68,000건 이상의 최신 아카이브(2026-12 이후) 및 30,000명 이상의 인물 마스터가 구축되어 있는 경우
+                # 초고속 CPU 절약 검증: 이미 DB에 68,080건 이상의 최신 아카이브(2026-12 이후) 및 30,000명 이상의 인물 마스터가 구축되어 있는 경우
                 # 대용량 gzip 압축 해제 및 json.load를 전면 건너뛰어 CPU 사용량을 0%로 유지합니다.
-                if not force and cnt >= 68000 and rep_cnt >= 30000 and max_date >= "2026-12-01":
+                if not force and cnt >= 68080 and rep_cnt >= 30000 and max_date >= "2026-12-01":
                     return {"inserted_records": 0, "status": "already_up_to_date", "total_records": cnt}
 
                 with gzip.open(resolved_path, "rt", encoding="utf-8") as f:
@@ -5646,24 +5646,25 @@ class MediaDatabase:
             cursor = conn.cursor()
             if norm_m:
                 cursor.execute("""
-                    SELECT MIN(pub_date), MAX(pub_date), COUNT(*)
+                    SELECT MIN(pub_date), MAX(pub_date), COUNT(*), COUNT(DISTINCT SUBSTR(pub_date, 1, 4))
                     FROM personnel_records
                     WHERE media = ? OR media LIKE ?
                 """, (norm_m, f"%{norm_m}%"))
             else:
-                cursor.execute("SELECT MIN(pub_date), MAX(pub_date), COUNT(*) FROM personnel_records")
+                cursor.execute("SELECT MIN(pub_date), MAX(pub_date), COUNT(*), COUNT(DISTINCT SUBSTR(pub_date, 1, 4)) FROM personnel_records")
 
             row = cursor.fetchone()
             min_d = row[0] or ""
             max_d = row[1] or ""
             count = row[2] or 0
+            active_years = row[3] or 0
 
         min_yr = min_d[:4] if min_d else "2000"
         max_yr = max_d[:4] if max_d else "2026"
         span_years = (int(max_yr) - int(min_yr) + 1) if (min_yr.isdigit() and max_yr.isdigit()) else 0
 
         meta = self.MEDIA_FOUNDING_REGISTRY.get(norm_m, {})
-        desc = meta.get("desc", f"디지털 공식 인사 아카이브 {min_yr}년~{max_yr}년 전수 구축") if norm_m else "전체 언론사 통합 공식 인사 아카이브 (2000년 ~ 2026년)"
+        desc = meta.get("desc", f"디지털 공식 인사 아카이브 {min_yr}년~{max_yr}년 ({active_years}개 연도 · {count:,}건)") if norm_m else "전체 언론사 통합 공식 인사 아카이브 (2000년 ~ 2026년)"
 
         res = {
             "media": norm_m or "전체 매체 통합",
@@ -5673,6 +5674,7 @@ class MediaDatabase:
             "min_year": min_yr,
             "max_year": max_yr,
             "span_years": span_years,
+            "active_years": active_years,
             "count": count,
             "desc": desc,
             "founding_year": meta.get("founding", None)
