@@ -1191,6 +1191,20 @@ class PersonnelRegexParser:
                 former_match = re.search(r"\((?:전|원소속|구)\s*([가-힣\w\s·-]+?)\)", item_clean)
                 former_dept_raw = former_match.group(1).strip() if former_match else ""
 
+                # 0-1) 괄호 내 병기 직급 보존 (예: 산업부장(부국장) 권일구, 생활경제부장(부국장대우) 오승범)
+                paren_rank = ""
+                for pm in re.finditer(r"\(([^()]+)\)", item_clean):
+                    p_txt = pm.group(1).strip()
+                    if not p_txt or any(p_txt.startswith(pfx) for pfx in ["전 ", "전)", "원소속", "구 ", "겸 "]) or "=" in p_txt:
+                        continue
+                    if any(src_kw in p_txt for src_kw in ["연합뉴스", "뉴스1", "끝"]):
+                        continue
+                    for r_cand in SORTED_RANKS:
+                        if r_cand in p_txt and r_cand not in ["기자", "평기자", "수습기자"]:
+                            if not paren_rank or RANK_HIERARCHY.get(r_cand, 0) > RANK_HIERARCHY.get(paren_rank, 0):
+                                paren_rank = r_cand
+                            break
+
                 # 괄호 패턴 정제 (예: 생활경제부장(부국장대우) 오승범 또는 정치부장(홍길동))
                 # 1) 직급/발령 보조 설명 괄호 제거 (예: (부국장대우), (국장급), (승진), (전보), (보임), (임용), (직대), (대우), (겸 ...))
                 item_clean = re.sub(r"\((?:[가-힣\w\s·-]*?(?:대우|급|승진|전보|보임|임용|보직|선임|직대|겸|전)[가-힣\w\s·-]*?)\)", "", item_clean)
@@ -1234,6 +1248,16 @@ class PersonnelRegexParser:
                         last_bureau=current_bureau
                     )
                     for rec in sub_records:
+                        if paren_rank:
+                            cur_rk = rec.get("rank_title", "").strip()
+                            if not cur_rk or cur_rk in ["기자", "평기자", "미표기", "수습기자"]:
+                                rec["rank_title"] = paren_rank
+                                rec["rank_level"] = RANK_HIERARCHY.get(paren_rank, rec.get("rank_level", 2))
+                            elif paren_rank not in cur_rk:
+                                rec["rank_title"] = f"{cur_rk}({paren_rank})"
+                                rec["rank_level"] = max(rec.get("rank_level", 2), RANK_HIERARCHY.get(paren_rank, 2))
+                            if paren_rank not in rec.get("raw_text", ""):
+                                rec["raw_text"] = f"{rec.get('raw_text', '')} ({paren_rank})".strip()
                         rec["pub_date"] = pub_date or ""
                         rec["article_title"] = article_title or ""
                         rec["article_url"] = article_url or ""
@@ -1256,7 +1280,7 @@ class PersonnelRegexParser:
                             if not f_rank:
                                 f_rank = rec.get("rank_title", "기자")
                             
-                            f_rank_lvl = RANK_SCORES.get(f_rank, 1) if "RANK_SCORES" in globals() else 1
+                            f_rank_lvl = RANK_HIERARCHY.get(f_rank, 1)
                             results.append({
                                 "name": rec["name"],
                                 "media": rec["media"],
@@ -1684,14 +1708,14 @@ class PersonnelTrackerEngine:
         """
         단일 레코드에 대해 기존 클러스터 매칭 여부를 검증하고, 일치하는 클러스터가 없으면 신규 클러스터를 생성합니다.
         """
-        name = str(record.get("name", "")).strip()
-        rec_media = normalize_media_name(record.get("media", ""))
-        rec_dept = str(record.get("dept", "")).strip()
-        rec_domain = str(record.get("domain", "")).strip()
-        rec_rank = str(record.get("rank_title", "")).strip()
-        rec_level = record.get("rank_level") or RANK_SCORES.get(rec_rank, 1)
-        rec_date_str = str(record.get("pub_date", "2020-01-01"))
-        rec_email = record.get("email", "").strip()
+        name = str(record.get("name") or "").strip()
+        rec_media = normalize_media_name(record.get("media") or "")
+        rec_dept = str(record.get("dept") or "").strip()
+        rec_domain = str(record.get("domain") or "").strip()
+        rec_rank = str(record.get("rank_title") or "").strip()
+        rec_level = record.get("rank_level") or RANK_HIERARCHY.get(rec_rank, 1)
+        rec_date_str = str(record.get("pub_date") or "2020-01-01")
+        rec_email = str(record.get("email") or "").strip()
 
         rec_email_prefix = ""
         if rec_email and "@" in rec_email:
@@ -3391,9 +3415,9 @@ class OnlineNewsTracker:
                     media_clean = parts[0]
                     dept_clean = parts[1]
 
-        # dept_clean 내에 직급명(부장, 차장 등)이 포함된 경우 rank_clean으로 자동 분리
+        # dept_clean 내에 직급명(부국장, 본부장, 부장, 차장 등)이 포함된 경우 rank_clean으로 자동 분리
         if dept_clean and not rank_clean:
-            for rnk_term in ["부장", "차장", "팀장", "국장", "부국장", "실장", "본부장", "에디터", "데스크", "기자"]:
+            for rnk_term in ["부국장", "본부장", "부사장", "논설위원", "전문기자", "선임기자", "국장", "부장", "차장", "팀장", "실장", "에디터", "데스크", "기자"]:
                 if rnk_term in dept_clean:
                     dept_clean = re.sub(rf"\b{rnk_term}\b|\s*{rnk_term}", "", dept_clean).strip()
                     rank_clean = rnk_term
@@ -3772,7 +3796,25 @@ class OnlineNewsTracker:
                 if raw_t and not any(m in raw_t for m in managerial):
                     return True
                 return False
-            return tr in record_r or tr in record_d or record_r in tr
+            exclusions = {
+                "국장": ["부국장"],
+                "부장": ["본부장", "부본부장"],
+                "사장": ["부사장"],
+                "대표": ["부대표"],
+                "팀장": ["부팀장"],
+                "실장": ["부실장"],
+                "단장": ["부단장"],
+                "소장": ["부소장"],
+            }
+            for txt in [record_r, record_d]:
+                if not txt:
+                    continue
+                cleaned = txt
+                for ex in exclusions.get(tr, []):
+                    cleaned = cleaned.replace(ex, "")
+                if tr in cleaned:
+                    return True
+            return False
 
         # 2. 사용자가 요청한 조건(media, dept, rank)에 부합하는 레코드 필터링
         exact_matches = [
@@ -4539,9 +4581,9 @@ class MediaDatabase:
                 rep_cnt_row = cursor.fetchone()
                 rep_cnt = rep_cnt_row[0] if rep_cnt_row else 0
 
-                # 초고속 CPU 절약 검증: 이미 DB에 60,000건 이상의 전체 아카이브 및 20,000명 이상의 인물 마스터가 구축되어 있는 경우
+                # 초고속 CPU 절약 검증: 이미 DB에 68,000건 이상의 최신 아카이브(2026-12 이후) 및 30,000명 이상의 인물 마스터가 구축되어 있는 경우
                 # 대용량 gzip 압축 해제 및 json.load를 전면 건너뛰어 CPU 사용량을 0%로 유지합니다.
-                if not force and cnt >= 60000 and rep_cnt >= 20000 and max_date >= "2026-01-01":
+                if not force and cnt >= 68000 and rep_cnt >= 30000 and max_date >= "2026-12-01":
                     return {"inserted_records": 0, "status": "already_up_to_date", "total_records": cnt}
 
                 with gzip.open(resolved_path, "rt", encoding="utf-8") as f:
@@ -4558,11 +4600,11 @@ class MediaDatabase:
                 else:
                     return {"inserted_records": 0, "status": "invalid_seed_format"}
 
-                if not force and cnt >= len(seed_records) and rep_cnt >= 20000 and max_date >= "2026-01-01":
+                if not force and cnt >= len(seed_records) and rep_cnt >= 30000 and max_date >= "2026-12-01":
                     return {"inserted_records": 0, "status": "already_up_to_date", "total_records": cnt}
 
                 cursor.execute("SELECT pub_date, media, name, dept, rank_title FROM personnel_records")
-                existing_keys = set(cursor.fetchall())
+                existing_keys = {tuple(row) for row in cursor.fetchall()}
 
                 to_insert = []
                 for r in seed_records:
@@ -4632,7 +4674,7 @@ class MediaDatabase:
 
                 if seed_changes:
                     cursor.execute("SELECT reporter_id, from_media, to_media, to_date FROM job_changes")
-                    existing_jc = set(cursor.fetchall())
+                    existing_jc = {tuple(row) for row in cursor.fetchall()}
                     jc_rows = []
                     for jc in seed_changes:
                         k_jc = (jc.get("reporter_id"), jc.get("from_media"), jc.get("to_media"), jc.get("to_date"))
@@ -4988,6 +5030,40 @@ class MediaDatabase:
         sql = f"({' OR '.join(clauses)})"
         return sql, params
 
+    @staticmethod
+    def _build_rank_sql_condition(cols: List[str], rank_val: str) -> Tuple[str, List[str]]:
+        """
+        직급 검색 시 '국장'에 '부국장'이, '부장'에 '본부장'이, '사장'에 '부사장'이
+        혼입되지 않고 부서명('국장석', '국장실' 등)으로 오탐되지 않도록 정확한 직급 매칭 SQL 조건절을 생성합니다.
+        """
+        r_clean = rank_val.strip() if rank_val else ""
+        if not r_clean or not cols:
+            return "1=1", []
+        exclusions_map = {
+            "국장": ["부국장", "국장석", "국장실"],
+            "부장": ["본부장", "부본부장", "부장실"],
+            "사장": ["부사장", "사장실"],
+            "대표": ["부대표", "대표실"],
+            "팀장": ["부팀장", "팀장실"],
+            "실장": ["부실장", "실장실"],
+            "단장": ["부단장", "단장실"],
+            "소장": ["부소장", "소장실"],
+            "부국장": ["부국장실"],
+        }
+        excl_tokens = exclusions_map.get(r_clean, [])
+        clauses = []
+        params = []
+        for col in cols:
+            expr = f"COALESCE({col}, '')"
+            for ex in excl_tokens:
+                expr = f"REPLACE({expr}, '{ex}', '')"
+            if col.endswith("dept"):
+                clauses.append(f"(COALESCE({col}, '') NOT LIKE '%▦%' AND {expr} LIKE ?)")
+            else:
+                clauses.append(f"{expr} LIKE ?")
+            params.append(f"%{r_clean}%")
+        return f"({' OR '.join(clauses)})", params
+
     def search_reporters(self, name: str = "", media: str = "", dept: str = "", rank: str = "") -> List[Dict[str, Any]]:
         # 1. name과 media의 역할 교차 또는 복합 입력 자동 보정
         if name and not media:
@@ -5045,9 +5121,9 @@ class MediaDatabase:
                 dept = m_chk
                 media = ""
 
-        # dept 내에 직급명(부장, 차장 등)이 포함된 경우 rank로 자동 분리
+        # dept 내에 직급명(부국장, 본부장, 부장, 차장 등)이 포함된 경우 rank로 자동 분리
         if dept and not rank:
-            for rnk_term in ["부장", "차장", "팀장", "국장", "부국장", "실장", "본부장", "에디터", "데스크", "기자"]:
+            for rnk_term in ["부국장", "본부장", "부사장", "논설위원", "전문기자", "선임기자", "국장", "부장", "차장", "팀장", "실장", "에디터", "데스크", "기자"]:
                 if rnk_term in dept:
                     dept = re.sub(rf"\b{rnk_term}\b|\s*{rnk_term}", "", dept).strip()
                     rank = rnk_term
@@ -5166,6 +5242,8 @@ class MediaDatabase:
                     )"""
                     params.extend(d_cur_p)
                 else:
+                    r_pr_sql, r_pr_p = self._build_rank_sql_condition(["pr.rank_title", "pr.dept"], rank)
+                    r_cur_sql, r_cur_p = self._build_rank_sql_condition(["r.current_rank"], rank)
                     query += f""" AND (
                         EXISTS (
                             SELECT 1 FROM personnel_records pr 
@@ -5176,21 +5254,21 @@ class MediaDatabase:
                         query += f" AND {m_pr_sql}"
                         params.extend(m_pr_params)
                     query += f""" AND {d_pr_sql} 
-                             AND (pr.rank_title LIKE ? OR pr.dept LIKE ?)
+                             AND {r_pr_sql}
                         )
                         OR (
                         """
                     params.extend(d_pr_p)
-                    params.extend([f"%{rank}%", f"%{rank}%"])
+                    params.extend(r_pr_p)
                     if media:
                         m_cur_sql, m_cur_params = self._build_media_sql_condition("r.current_media", media)
                         query += f" {m_cur_sql} AND "
                         params.extend(m_cur_params)
-                    query += f""" {d_cur_sql} AND r.current_rank LIKE ?
+                    query += f""" {d_cur_sql} AND {r_cur_sql}
                         )
                     )"""
                     params.extend(d_cur_p)
-                    params.append(f"%{rank}%")
+                    params.extend(r_cur_p)
             elif dept:
                 query += f""" AND (
                     EXISTS (
@@ -5237,6 +5315,8 @@ class MediaDatabase:
                         )
                     )"""
                 else:
+                    r_pr_sql, r_pr_p = self._build_rank_sql_condition(["pr.rank_title", "pr.dept"], rank)
+                    r_cur_sql, r_cur_p = self._build_rank_sql_condition(["r.current_rank"], rank)
                     query += """ AND (
                         EXISTS (
                             SELECT 1 FROM personnel_records pr 
@@ -5246,19 +5326,19 @@ class MediaDatabase:
                         m_pr_sql, m_pr_params = self._build_media_sql_condition("pr.media", media)
                         query += f" AND {m_pr_sql}"
                         params.extend(m_pr_params)
-                    query += """ AND (pr.rank_title LIKE ? OR pr.dept LIKE ?)
+                    query += f""" AND {r_pr_sql}
                         )
                         OR (
                         """
-                    params.extend([f"%{rank}%", f"%{rank}%"])
+                    params.extend(r_pr_p)
                     if media:
                         m_cur_sql, m_cur_params = self._build_media_sql_condition("r.current_media", media)
                         query += f" {m_cur_sql} AND "
                         params.extend(m_cur_params)
-                    query += """ r.current_rank LIKE ?
+                    query += f""" {r_cur_sql}
                         )
                     )"""
-                    params.append(f"%{rank}%")
+                    params.extend(r_cur_p)
             elif media:
                 m_cur_sql, m_cur_params = self._build_media_sql_condition("r.current_media", media)
                 m_pr_sql, m_pr_params = self._build_media_sql_condition("pr.media", media)
@@ -5389,9 +5469,9 @@ class MediaDatabase:
                 dept = m_chk
                 media = ""
 
-        # dept 내에 직급명(부장, 차장 등)이 포함된 경우 rank로 자동 분리
+        # dept 내에 직급명(부국장, 본부장, 부장, 차장 등)이 포함된 경우 rank로 자동 분리
         if dept and not rank:
-            for rnk_term in ["부장", "차장", "팀장", "국장", "부국장", "실장", "본부장", "에디터", "데스크", "기자"]:
+            for rnk_term in ["부국장", "본부장", "부사장", "논설위원", "전문기자", "선임기자", "국장", "부장", "차장", "팀장", "실장", "에디터", "데스크", "기자"]:
                 if rnk_term in dept:
                     dept = re.sub(rf"\b{rnk_term}\b|\s*{rnk_term}", "", dept).strip()
                     rank = rnk_term
@@ -5461,8 +5541,9 @@ class MediaDatabase:
                         )
                     )"""
                 else:
-                    query += " AND (rank_title LIKE ? OR dept LIKE ?)"
-                    params.extend([f"%{rank}%", f"%{rank}%"])
+                    r_sql, r_p = self._build_rank_sql_condition(["rank_title", "dept"], rank)
+                    query += f" AND {r_sql}"
+                    params.extend(r_p)
             query += " ORDER BY pub_date DESC, id DESC LIMIT ?"
             params.append(limit)
             cursor.execute(query, params)

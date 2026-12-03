@@ -860,10 +860,7 @@ with tab_search:
                 )
 
             def calc_count_media_dept():
-                cnt = len(db.search_records(media=m_val, dept=d_val, rank=r_val))
-                if not cnt and r_val and (m_val or d_val):
-                    cnt = len(db.search_records(media=m_val, dept=d_val))
-                return cnt
+                return len(db.search_records(media=m_val, dept=d_val, rank=r_val))
 
             display_search_progress(
                 target_desc=kw_display,
@@ -970,6 +967,9 @@ with tab_search:
     is_composite_search = False
     composite_title = ""
     dept_all_records = []
+    fallback_alt_records = []
+    fallback_alt_reporters = []
+    fallback_alt_scope = ""
 
     if search_mode == "이름 검색":
         active_name = st.session_state.get("active_search_name", "")
@@ -1008,17 +1008,30 @@ with tab_search:
                             if is_media_organization(r.get("media", "")) and (not r.get("article_title") or is_personnel_article_title(r.get("article_title", ""))) and not is_excluded_department(r.get("dept", ""))
                         ]
                     if not matched_records and p_r and (p_m or p_d):
-                        alt_records = dept_all_records or [
-                            r for r in db.search_records(media=p_m, dept=p_d)
-                            if is_media_organization(r.get("media", "")) and (not r.get("article_title") or is_personnel_article_title(r.get("article_title", ""))) and not is_excluded_department(r.get("dept", ""))
-                        ]
-                        if alt_records:
-                            matched_records = alt_records
-                            filtered_reporters = [
-                                r for r in db.search_reporters(media=p_m, dept=p_d)
-                                if not is_media_organization(r["name"]) and not is_excluded_department(r.get("current_dept", ""))
+                        if p_d:
+                            alt_records = dept_all_records or [
+                                r for r in db.search_records(media=p_m, dept=p_d)
+                                if is_media_organization(r.get("media", "")) and (not r.get("article_title") or is_personnel_article_title(r.get("article_title", ""))) and not is_excluded_department(r.get("dept", ""))
                             ]
-                            alt_search_note = f"'{composite_title}' 조건에 부합하는 '{p_r}' 직급 발령 기록은 확인되지 않았으나, 동일 부서의 타 직급 발령({len(alt_records)}건)이 확인되어 안내합니다."
+                            if alt_records:
+                                fallback_alt_records = alt_records
+                                fallback_alt_reporters = [
+                                    r for r in db.search_reporters(media=p_m, dept=p_d)
+                                    if not is_media_organization(r["name"]) and not is_excluded_department(r.get("current_dept", ""))
+                                ]
+                                fallback_alt_scope = f"{p_m} {p_d} 부서".strip()
+                        elif p_m:
+                            alt_records = [
+                                r for r in db.search_records(media=p_m)
+                                if is_media_organization(r.get("media", "")) and (not r.get("article_title") or is_personnel_article_title(r.get("article_title", ""))) and not is_excluded_department(r.get("dept", ""))
+                            ]
+                            if alt_records:
+                                fallback_alt_records = alt_records
+                                fallback_alt_reporters = [
+                                    r for r in db.search_reporters(media=p_m)
+                                    if not is_media_organization(r["name"]) and not is_excluded_department(r.get("current_dept", ""))
+                                ]
+                                fallback_alt_scope = f"{p_m} 전체".strip()
             else:
                 filtered_reporters = [
                     r for r in db.search_reporters(name=active_name)
@@ -1050,32 +1063,32 @@ with tab_search:
                     r for r in db.search_records(media=m_val, dept=d_val)
                     if is_media_organization(r.get("media", "")) and (not r.get("article_title") or is_personnel_article_title(r.get("article_title", ""))) and not is_excluded_department(r.get("dept", ""))
                 ]
-            # 직급(예: 부장) 조건으로 0건일 때, 동일 부서(예: 건설부동산부) 타 직급(차장 등) 발령 자동 감지 및 안내
+            # 직급 조건으로 0건일 때 임의로 타 직급 전체를 결과로 덮어쓰지 않고, 사용자 선택형 옵션 데이터만 별도 보관
             if not matched_records and r_val and (m_val or d_val):
-                alt_records = dept_all_records or [
-                    r for r in db.search_records(media=m_val, dept=d_val)
-                    if is_media_organization(r.get("media", "")) and (not r.get("article_title") or is_personnel_article_title(r.get("article_title", ""))) and not is_excluded_department(r.get("dept", ""))
-                ]
-                if alt_records:
-                    matched_records = alt_records
-                    filtered_reporters = [
-                        r for r in db.search_reporters(media=m_val, dept=d_val)
-                        if not is_media_organization(r["name"]) and not is_excluded_department(r.get("current_dept", ""))
+                if d_val:
+                    alt_records = dept_all_records or [
+                        r for r in db.search_records(media=m_val, dept=d_val)
+                        if is_media_organization(r.get("media", "")) and (not r.get("article_title") or is_personnel_article_title(r.get("article_title", ""))) and not is_excluded_department(r.get("dept", ""))
                     ]
-                    dep_txt = f"{m_val} {d_val}".strip()
-                    alt_search_note = f"'{dep_txt}' 부서에 '{r_val}' 직급 발령 기록은 확인되지 않았으나, 동일 부서의 타 직급 발령({len(alt_records)}건)이 확인되어 안내합니다."
-                elif m_val and not d_val:
+                    if alt_records:
+                        fallback_alt_records = alt_records
+                        fallback_alt_reporters = [
+                            r for r in db.search_reporters(media=m_val, dept=d_val)
+                            if not is_media_organization(r["name"]) and not is_excluded_department(r.get("current_dept", ""))
+                        ]
+                        fallback_alt_scope = f"{m_val} {d_val} 부서".strip()
+                elif m_val:
                     alt_records = [
                         r for r in db.search_records(media=m_val)
                         if is_media_organization(r.get("media", "")) and (not r.get("article_title") or is_personnel_article_title(r.get("article_title", ""))) and not is_excluded_department(r.get("dept", ""))
                     ]
                     if alt_records:
-                        matched_records = alt_records
-                        filtered_reporters = [
+                        fallback_alt_records = alt_records
+                        fallback_alt_reporters = [
                             r for r in db.search_reporters(media=m_val)
                             if not is_media_organization(r["name"]) and not is_excluded_department(r.get("current_dept", ""))
                         ]
-                        alt_search_note = f"'{m_val}'에 '{r_val}' 직급 발령 기록은 확인되지 않았으나, 해당 언론사의 발령 기록({len(alt_records)}건)이 확인되어 안내합니다."
+                        fallback_alt_scope = f"{m_val} 전체".strip()
         else:
             filtered_reporters = []
             matched_records = []
@@ -1783,11 +1796,31 @@ with tab_search:
         d_val = st.session_state.get("filter_dept_val", "") if not is_composite_search else parsed.get("dept", "")
         r_val = st.session_state.get("filter_rank_val", "") if not is_composite_search else parsed.get("rank", "")
 
+        show_alt_fallback = False
         if not matched_records:
             target_kw = composite_title or " ".join(filter(None, [m_val, d_val, r_val]))
-            render_search_completion_indicator(total_records=0, total_reporters=0, query_desc=target_kw, media_name=m_val, db=db)
-            st.info(f"조건에 부합하는 온라인 인사 발령 기록(아카이브 전체 기간)을 찾지 못했습니다: '{target_kw}'")
-        else:
+            if fallback_alt_records:
+                alt_unique_preview = MediaDatabase.deduplicate_timeline_records(fallback_alt_records, window_days=60, sort_desc=True)
+                alt_unique_preview = [r for r in alt_unique_preview if not is_excluded_department(r.get("dept", ""))]
+                render_search_completion_indicator(total_records=0, total_reporters=0, query_desc=target_kw, media_name=m_val, db=db)
+                st.info(
+                    f"'{target_kw}' 조건에 부합하는 '{r_val}' 직급 발령 기록이 확인되지 않았습니다. "
+                    f"(참고: '{fallback_alt_scope}' 기준 타 직급 발령 총 {len(alt_unique_preview)}건 보유)"
+                )
+                show_alt_fallback = st.checkbox(
+                    f"'{fallback_alt_scope}' 타 직급 발령 내역({len(alt_unique_preview)}건) 대신 보기",
+                    value=False,
+                    key=f"chk_show_alt_fallback_{m_val}_{d_val}_{r_val}"
+                )
+                if show_alt_fallback:
+                    matched_records = fallback_alt_records
+                    filtered_reporters = fallback_alt_reporters
+                    alt_search_note = f"'{fallback_alt_scope}' 기준 타 직급 포함 전체 발령 내역({len(alt_unique_preview)}건)을 표시합니다."
+            else:
+                render_search_completion_indicator(total_records=0, total_reporters=0, query_desc=target_kw, media_name=m_val, db=db)
+                st.info(f"조건에 부합하는 온라인 인사 발령 기록(아카이브 전체 기간)을 찾지 못했습니다: '{target_kw}'")
+
+        if matched_records:
             unique_matched = MediaDatabase.deduplicate_timeline_records(matched_records, window_days=60, sort_desc=True)
             unique_matched = [r for r in unique_matched if not is_excluded_department(r.get("dept", ""))]
 
@@ -1815,10 +1848,12 @@ with tab_search:
                     unique_matched = dept_all_unique
 
             target_kw = composite_title or " ".join(filter(None, [m_val, d_val, r_val]))
-            render_search_completion_indicator(total_records=len(unique_matched), total_reporters=len(filtered_reporters), query_desc=target_kw, media_name=m_val, db=db)
+            if not show_alt_fallback:
+                render_search_completion_indicator(total_records=len(unique_matched), total_reporters=len(filtered_reporters), query_desc=target_kw, media_name=m_val, db=db)
 
             if alt_search_note:
-                section_title = f"{m_val} {d_val} 발령 명단 (동일 부서 타 직급 포함)".strip()
+                scope_lbl = fallback_alt_scope or f"{m_val} {d_val}".strip()
+                section_title = f"{scope_lbl} 발령 명단 (타 직급 포함)".strip()
                 st.info(alt_search_note)
             else:
                 title_parts = []
