@@ -2241,12 +2241,12 @@ with tab_search:
 # =========================================================================
 with tab_monitoring:
     st.markdown("### 인사 모니터링")
-    st.caption("기사 제목에 [인사] 또는 <인사>가 포함된 언론사 공식 인사 기사를 실시간 모니터링하여 언론사별, 발령 구분별로 일목요연하게 정리한 인사 소식 브리핑입니다.")
+    st.caption("기사 제목에 [인사] 또는 <인사>가 포함된 언론사 공식 인사 기사를 매일 자동 수집·누적하며, 언론사별·발령 구분별로 일목요연하게 정리한 인사 소식 브리핑입니다.")
 
     # 상단 컨트롤 바 (일자 선택, 검색창, 실시간 수집 버튼)
     m_col_date, m_col_search, m_col_btn = st.columns([1.2, 1.8, 1.2], vertical_alignment="bottom")
     with m_col_date:
-        today_date = datetime.date.today()
+        today_date = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=9)).date()
         selected_date = st.date_input("모니터링 일자", value=today_date, max_value=today_date)
     with m_col_search:
         filter_kw = st.text_input("인사 소식 내 검색", placeholder="언론사명, 기자명, 부서명 검색", label_visibility="visible")
