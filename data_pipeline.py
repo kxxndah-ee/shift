@@ -4614,6 +4614,15 @@ class OnlineNewsTracker:
                         continue
             return out
 
+        OBIT_OR_NOTICE_TOKENS = (
+            "[부고]", "[부음]", "오늘의 부고", "[결혼]", "[화촉]", "[동정]", "[인사]", "<인사>",
+            "별세", "조부상", "조모상", "부친상", "모친상", "장인상", "장모상", "시부상", "시모상", "빙부상", "빙모상", "장례식장",
+        )
+        NON_JOURNALIST_MENTION_RE = re.compile(
+            rf"(?:{re.escape(name)}\s*(?:교수|원장|부원장|의원|후보|시장|군수|구청장|목사|신부|변호사|판사|검사|감독|코치|선수|배우|가수|대표|사장|회장|전무|상무|주민|씨\b)|"
+            rf"(?:주민|교수|의원|전\s*의원|원장|부원장|진료부원장|감독|배우|가수|변호사)\s*{re.escape(name)})"
+        )
+
         by_media: Dict[str, List[Tuple[str, str, str]]] = {}
         seen_links: Set[str] = set()
         with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
@@ -4623,6 +4632,11 @@ class OnlineNewsTracker:
                     if link in seen_links:
                         continue
                     seen_links.add(link)
+                    # 타 매체의 부고/결혼/인사 단신 및 동명이인(교수·의원·주민 등) 단순 언급 기사 배제
+                    if any(tok in tit for tok in OBIT_OR_NOTICE_TOKENS):
+                        continue
+                    if NON_JOURNALIST_MENTION_RE.search(tit):
+                        continue
                     norm_m = _resolve_source_media(src)
                     if not norm_m:
                         continue
