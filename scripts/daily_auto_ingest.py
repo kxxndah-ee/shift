@@ -149,12 +149,16 @@ def is_valid_record(r: Dict[str, Any], cutoff_date: str, today_kst: str) -> bool
         return False
     if pub_date < cutoff_date or pub_date > today_kst:
         return False
+    art_title = str(r.get("article_title", "")).strip()
+    if art_title and "인사" not in art_title:
+        return False
     m_norm = normalize_media_name(r.get("media", ""))
     if not m_norm or not is_media_organization(m_norm):
         return False
-    if m_norm.endswith(("부문", "본부", "편집국", "보도국")):
+    if m_norm in ("방송통신", "방송미디어통신", "방송통신심의", "한국신문잉크", "실시간뉴스", "교회연합신문") or m_norm.endswith(("부문", "본부", "편집국", "보도국", "위원회")):
         return False
-    if is_excluded_department(r.get("dept", "")):
+    dept = str(r.get("dept", "")).strip()
+    if len(dept) > 35 or is_excluded_department(dept):
         return False
     nm = PersonnelRegexParser.clean_name(r.get("name", ""))
     if not nm or len(nm) < 2 or nm in STOPWORDS:

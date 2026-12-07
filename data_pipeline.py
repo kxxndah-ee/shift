@@ -1049,6 +1049,20 @@ class PersonnelRegexParser:
                 if sp:
                     lines.append(sp)
 
+        def _has_valid_person_name(raw_s: str) -> bool:
+            """공백, 가운뎃점(·/ㆍ), 괄호, 쉼표 등으로 구분된 토큰 중 유효한 한글 인명이 하나라도 있는지 검사"""
+            if not raw_s:
+                return False
+            for tok in re.split(r"[\s,·ㆍ/;|()\[\]<>△▲▷▶▼▽○●■□◆◇◈▣◎⊙]+", raw_s):
+                tok = tok.strip()
+                if not tok:
+                    continue
+                if tok in RANK_HIERARCHY or re.search(f"({RANK_REGEX_PATTERN})$", tok):
+                    continue
+                if cls.clean_name(tok):
+                    return True
+            return False
+
         for line in lines:
             # 0. 푸터, 제보 및 문의 안내 문구, 포털 하단 추천기사 배너 스킵
             if any(k in line for k in [
@@ -1096,7 +1110,8 @@ class PersonnelRegexParser:
                 clean_sec_hdr = re.sub(r"\([^\)]*\)", "", clean_sec_hdr).strip()
                 clean_sec_hdr = re.split(r"[\]\)>】〉»<\[\(【〈«]", clean_sec_hdr)[0].strip()
                 is_action_or_rank = any(act in clean_sec_hdr for act in cls.ACTION_CANDIDATES) or any(rnk in clean_sec_hdr for rnk in ["부장", "차장", "국장", "부국장", "본부장", "팀장", "실장", "직대", "대우", "기자", "논설", "주필", "위원", "단장", "디렉터", "총괄"])
-                if not is_action_or_rank and len(clean_sec_hdr) <= 25 and not any(cls.clean_name(t) for t in line.split()):
+                starts_with_item_bullet = bool(re.match(r"^[▲△▶▷]", line.strip()))
+                if not is_action_or_rank and not starts_with_item_bullet and len(clean_sec_hdr) <= 25 and not _has_valid_person_name(line):
                     if is_department_header(clean_sec_hdr):
                         current_bureau = clean_sec_hdr
                         current_dept = clean_sec_hdr
@@ -1105,7 +1120,7 @@ class PersonnelRegexParser:
                         current_dept = ""
                         current_rank = ""
                         current_bureau = ""
-                    elif any(nmk in clean_sec_hdr for nmk in NON_MEDIA_KEYWORDS) or clean_sec_hdr.endswith(("처", "청", "원", "회", "공사", "공단", "재단", "시", "대학교", "대학", "병원", "학원", "그룹", "은행", "증권", "생명", "화재", "카드", "캐피탈", "저축은행", "건설", "전자", "통신", "제철", "중공업", "화학", "에너지", "지주", "금융", "협회", "연합회")):
+                    elif (" " not in clean_sec_hdr) and (any(nmk in clean_sec_hdr for nmk in NON_MEDIA_KEYWORDS) or clean_sec_hdr.endswith(("처", "청", "원", "회", "공사", "공단", "재단", "시", "대학교", "대학", "병원", "학원", "그룹", "은행", "증권", "생명", "화재", "카드", "캐피탈", "저축은행", "건설", "전자", "통신", "제철", "중공업", "화학", "에너지", "지주", "금융", "협회", "연합회"))):
                         current_media = clean_sec_hdr
                         current_dept = ""
                         current_rank = ""
@@ -1142,7 +1157,7 @@ class PersonnelRegexParser:
                 cand_media_clean = re.sub(r"\([^\)]*\)", "", cand_media_clean).strip()
                 cand_media_clean = re.split(r"[\]\)>】〉»<\[\(【〈«]", cand_media_clean)[0].strip()
                 is_item_action_or_rank = any(act in cand_media_clean for act in cls.ACTION_CANDIDATES) or any(rnk in cand_media_clean for rnk in ["부장", "차장", "국장", "부국장", "본부장", "팀장", "실장", "직대", "대우", "기자", "논설", "주필", "위원", "단장", "디렉터", "총괄"])
-                if not is_item_action_or_rank and len(cand_media_clean) <= 15 and not any(cls.clean_name(t) for t in item.split()):
+                if not is_item_action_or_rank and len(cand_media_clean) <= 15 and not _has_valid_person_name(item):
                     if is_department_header(cand_media_clean):
                         current_bureau = cand_media_clean
                         current_dept = cand_media_clean
@@ -1153,7 +1168,7 @@ class PersonnelRegexParser:
                         current_rank = ""
                         current_bureau = ""
                         continue
-                    elif any(nmk in cand_media_clean for nmk in NON_MEDIA_KEYWORDS) or cand_media_clean.endswith(("처", "청", "원", "회", "공사", "공단", "재단", "시", "대학교", "대학", "병원", "학원")):
+                    elif (" " not in cand_media_clean) and (any(nmk in cand_media_clean for nmk in NON_MEDIA_KEYWORDS) or cand_media_clean.endswith(("처", "청", "원", "회", "공사", "공단", "재단", "시", "대학교", "대학", "병원", "학원"))):
                         current_media = cand_media_clean
                         current_dept = ""
                         current_rank = ""
@@ -1215,10 +1230,16 @@ class PersonnelRegexParser:
                 item_clean = re.sub(r"\((?:[가-힣\w\s·-]*?(?:대우|급|승진|전보|보임|임용|보직|선임|직대|겸|전)[가-힣\w\s·-]*?)\)", "", item_clean)
                 # 2) 한자 표기 괄호 제거 (예: 홍길동(洪吉童))
                 item_clean = re.sub(r"\([一-龥\s]+\)", "", item_clean)
-                # 3) 직책 뒤 괄호 안에 이름이 있는 경우 (예: 정치부장(홍길동))
-                m_name_inside = re.search(r"([가-힣]{2,})\(([가-힣]{2,4})\)", item_clean)
-                if m_name_inside and cls.clean_name(m_name_inside.group(2)):
-                    item_clean = item_clean[:m_name_inside.start()] + f"{m_name_inside.group(1)} {m_name_inside.group(2)}" + item_clean[m_name_inside.end():]
+                # 3) 직책/부서 뒤 괄호 안에 인명(단수 또는 복수 나열)이 있는 경우
+                # 예: 정치부장(홍길동), 사회부(홍길동·김철수·이영희), 산업부(김용재, 이영기)
+                def _expand_paren_names(m_obj):
+                    prefix_tok = m_obj.group(1)
+                    inner = m_obj.group(2).strip()
+                    cand_toks = [t.strip() for t in re.split(r"[,·ㆍ\s]+", inner) if t.strip()]
+                    if cand_toks and all(cls.clean_name(ct) for ct in cand_toks):
+                        return f"{prefix_tok} " + " ".join(cand_toks)
+                    return m_obj.group(0)
+                item_clean = re.sub(r"([가-힣A-Za-z0-9·]{2,})\(([가-힣,·ㆍ\s]{2,})\)", _expand_paren_names, item_clean)
                 # 4) 통신사 출처 및 잔여 괄호 정리
                 item_clean = re.sub(r"\([^)]*(?:연합뉴스|뉴스1|끝)[^)]*\)", "", item_clean)
                 item_clean = re.sub(r"\([^)]*=[^)]*\)", "", item_clean)
@@ -1322,14 +1343,20 @@ class PersonnelRegexParser:
         records: List[Dict[str, Any]] = []
 
         # 등호(=) 및 콜론(:) 공백 치환 후 쉼표, 슬래시, 세미콜론 등으로 분할
+        # 단, 복합 직급 슬래시(차장/팀장, 기자/팀장, 부장/팀장, 부국장/부장 등)는 분할하지 않고 보존
         clean_text = re.sub(r"\s*(=|:)\s*", " ", text)
-        parts = re.split(r"[,/;|]", clean_text)
+        clean_text = re.sub(
+            r"(부국장|부장|차장|팀장|국장|실장|수습기자|기자|위원|대우|에디터)/(부국장|부장|차장|팀장|국장|실장|수습기자|기자|위원|대우|에디터)",
+            r"\1__RANK_SLASH__\2",
+            clean_text,
+        )
+        parts = [p.replace("__RANK_SLASH__", "/") for p in re.split(r"[,/;|]", clean_text)]
 
         cur_dept = last_dept
         cur_rank = last_rank or section_rank
         cur_bureau = last_bureau
 
-        for part in parts:
+        for part_idx, part in enumerate(parts):
             part = part.strip()
             if not part:
                 continue
@@ -1342,7 +1369,17 @@ class PersonnelRegexParser:
                     clean_part = re.sub(rf"\b{mod}\b", "", clean_part).strip()
                     is_acting = True
 
-            raw_tokens = clean_part.split()
+            # 1-1. 가운뎃점(·, ㆍ) 나열형 인명 분리 (예: "산업부 김용재·이영기·신혜원" -> "산업부 김용재 이영기 신혜원")
+            # 부서명 가운뎃점(예: "건설·부동산부", "IT·과학팀")은 각 분절이 인명이 아니므로 보존됨
+            expanded_raw_tokens = []
+            for raw_t in clean_part.split():
+                if ("·" in raw_t or "ㆍ" in raw_t) and not raw_t.endswith(("부", "팀", "국", "실", "본부", "센터", "부장", "팀장", "차장", "국장")):
+                    sub_parts = [sp.strip() for sp in re.split(r"[·ㆍ]+", raw_t) if sp.strip()]
+                    if len(sub_parts) >= 2 and all(cls.clean_name(sp) for sp in sub_parts):
+                        expanded_raw_tokens.extend(sub_parts)
+                        continue
+                expanded_raw_tokens.append(raw_t)
+            raw_tokens = expanded_raw_tokens
             if not raw_tokens:
                 continue
 
@@ -1404,6 +1441,7 @@ class PersonnelRegexParser:
 
             extracted_rank = section_rank or cur_rank or "기자"
             extracted_dept = cur_dept or "본사"
+            rank_explicitly_found = False
 
             # 4. 이름 위치 및 DITTO, 토큰에 따른 부서와 직급 확정
             if extracted_names:
@@ -1419,6 +1457,7 @@ class PersonnelRegexParser:
                         r_match = re.search(f"({RANK_REGEX_PATTERN})$", rest)
                         if r_match:
                             extracted_rank = r_match.group(1)
+                            rank_explicitly_found = True
                             sub_d = rest[:r_match.start()].strip()
                             if sub_d:
                                 if not sub_d.endswith("부") and not sub_d.endswith("팀"):
@@ -1434,39 +1473,55 @@ class PersonnelRegexParser:
                         extracted_dept = cur_dept or "본사"
                     elif len(other_tokens) == 1:
                         first = other_tokens[0]
-                        r_match = re.search(f"({RANK_REGEX_PATTERN})$", first)
-                        if r_match:
-                            extracted_rank = r_match.group(1)
-                            dept_part = first[:r_match.start()].strip()
-                            if dept_part:
-                                if (extracted_rank.startswith("부장") or extracted_rank.startswith("차장") or extracted_rank.startswith("팀장")) and not dept_part.endswith("부") and not dept_part.endswith("팀"):
-                                    dept_part = dept_part + ("팀" if "팀" in extracted_rank else "부")
-                                extracted_dept = dept_part
-                            elif extracted_rank in EXECUTIVE_RANKS:
-                                extracted_dept = "본사"
-                            else:
-                                extracted_dept = cur_dept or "본사"
-                        elif first in RANK_HIERARCHY:
+                        if "/" in first and any(r in first for r in ["부장", "차장", "팀장", "국장", "기자"]):
                             extracted_rank = first
-                            extracted_dept = "본사" if first in EXECUTIVE_RANKS else (cur_dept or "본사")
+                            rank_explicitly_found = True
+                            extracted_dept = cur_dept or "본사"
                         else:
-                            extracted_dept = first
-                            extracted_rank = section_rank or cur_rank or "기자"
+                            r_match = re.search(f"({RANK_REGEX_PATTERN})$", first)
+                            if r_match:
+                                extracted_rank = r_match.group(1)
+                                rank_explicitly_found = True
+                                dept_part = first[:r_match.start()].strip()
+                                if dept_part:
+                                    if (extracted_rank.startswith("부장") or extracted_rank.startswith("차장") or extracted_rank.startswith("팀장")) and not dept_part.endswith("부") and not dept_part.endswith("팀"):
+                                        dept_part = dept_part + ("팀" if "팀" in extracted_rank else "부")
+                                    extracted_dept = dept_part
+                                elif extracted_rank in EXECUTIVE_RANKS:
+                                    extracted_dept = "본사"
+                                else:
+                                    extracted_dept = cur_dept or "본사"
+                            elif first in RANK_HIERARCHY:
+                                extracted_rank = first
+                                rank_explicitly_found = True
+                                extracted_dept = "본사" if first in EXECUTIVE_RANKS else (cur_dept or "본사")
+                            else:
+                                extracted_dept = first
+                                # 새 부서명이 직급 없이 단독 제시된 경우(예: ▲사회부 홍길동 김철수) 이전 간부 직급 오염 방지
+                                extracted_rank = section_rank or ("기자" if part_idx == 0 and first.endswith(("부", "팀", "실", "센터", "국")) else (cur_rank or "기자"))
                     else:
                         full_str = " ".join(other_tokens)
-                        r_match = re.search(f"({RANK_REGEX_PATTERN})$", full_str)
-                        if r_match:
-                            extracted_rank = r_match.group(1)
-                            dept_part = full_str[:r_match.start()].strip()
-                            if dept_part:
-                                extracted_dept = dept_part
-                            elif extracted_rank in EXECUTIVE_RANKS:
-                                extracted_dept = "본사"
-                            else:
-                                extracted_dept = cur_dept or "본사"
+                        slash_rank_match = re.search(r"((?:부국장|부장|차장|팀장|국장|실장|기자|수습기자|위원|대우|에디터)/(?:부국장|부장|차장|팀장|국장|실장|기자|위원|대우|에디터))$", full_str)
+                        if slash_rank_match:
+                            extracted_rank = slash_rank_match.group(1)
+                            rank_explicitly_found = True
+                            dept_part = full_str[:slash_rank_match.start()].strip()
+                            extracted_dept = dept_part if dept_part else (cur_dept or "본사")
                         else:
-                            extracted_dept = full_str
-                            extracted_rank = section_rank or cur_rank or "기자"
+                            r_match = re.search(f"({RANK_REGEX_PATTERN})$", full_str)
+                            if r_match:
+                                extracted_rank = r_match.group(1)
+                                rank_explicitly_found = True
+                                dept_part = full_str[:r_match.start()].strip()
+                                if dept_part:
+                                    extracted_dept = dept_part
+                                elif extracted_rank in EXECUTIVE_RANKS:
+                                    extracted_dept = "본사"
+                                else:
+                                    extracted_dept = cur_dept or "본사"
+                            else:
+                                extracted_dept = full_str
+                                extracted_rank = section_rank or ("기자" if part_idx == 0 and other_tokens[-1].endswith(("부", "팀", "실", "센터", "국")) else (cur_rank or "기자"))
 
             # 5. 토큰이 1개로 붙어있는 경우 (예: "건설부동산부장김희준" or "홍길동정치부장")
             elif len(tokens) == 1:
@@ -1497,7 +1552,9 @@ class PersonnelRegexParser:
                 if m_bur:
                     cur_bureau = m_bur.group(1).strip()
 
-            if extracted_rank and extracted_rank not in ["기자", "평기자"]:
+            if rank_explicitly_found and extracted_rank:
+                cur_rank = extracted_rank
+            elif extracted_rank and extracted_rank not in ["기자", "평기자"]:
                 cur_rank = extracted_rank
 
             for extracted_name in extracted_names:
