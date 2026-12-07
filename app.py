@@ -1437,6 +1437,57 @@ with tab_search:
         timeline_html += '</div>'
         render_html(timeline_html)
 
+        # 6-1. 평기자·미공시 기간 보완: 작성 기사 기반 매체 활동 이력 조회
+        render_html('<div class="topic-section-divider"></div>')
+        render_html("""
+        <div class="topic-section-header">
+            <div class="topic-title-wrapper">
+                <span class="topic-accent-bar" style="background-color: #0EA5E9;"></span>
+                <span class="topic-section-title">작성 기사 기반 매체 활동 이력</span>
+                <span class="badge badge-normal" style="font-size: 0.8rem; font-weight: 700; margin-left: 6px;">평기자·미공시 기간 보완</span>
+            </div>
+        </div>
+        """)
+        st.caption("공식 [인사] 기사로 외부 배포되지 않는 평기자 시절의 소속 언론사 및 활동 연도를 실제 작성 기사 기록으로 보완 조회합니다.")
+
+        act_state_key = f"article_activity_{reporter_obj['name']}_{key_suffix}"
+        if st.button(f"'{reporter_obj['name']}' 작성 기사 기반 과거 매체 활동 조회", key=f"btn_art_act_{key_suffix}"):
+            with st.spinner(f"'{reporter_obj['name']} 기자' 작성 기사 기반 언론사 활동 기간을 조회 중..."):
+                st.session_state[act_state_key] = OnlineNewsTracker.fetch_reporter_article_activity(
+                    reporter_name=reporter_obj["name"],
+                    media_hint=current_media,
+                )
+
+        if act_state_key in st.session_state:
+            act_rows = st.session_state[act_state_key]
+            if act_rows:
+                df_act = pd.DataFrame([{
+                    "활동 언론사": r["media"],
+                    "최초 확인 기사일": r["first_date"] or "-",
+                    "최근 확인 기사일": r["last_date"] or "-",
+                    "확인 기사 수": f"{r['article_count']}건",
+                    "대표 기사": r["sample_url"],
+                } for r in act_rows])
+                st.dataframe(
+                    df_act,
+                    column_config={
+                        "활동 언론사": st.column_config.TextColumn("활동 언론사", alignment="center"),
+                        "최초 확인 기사일": st.column_config.TextColumn("최초 확인 기사일", alignment="center"),
+                        "최근 확인 기사일": st.column_config.TextColumn("최근 확인 기사일", alignment="center"),
+                        "확인 기사 수": st.column_config.TextColumn("확인 기사 수", alignment="center"),
+                        "대표 기사": st.column_config.LinkColumn(
+                            "대표 기사",
+                            alignment="center",
+                            validate=r"^https?://.*",
+                            display_text="기사 원문 열기",
+                        ),
+                    },
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            else:
+                st.info("온라인 뉴스 검색에서 추가로 확인된 작성 기사 활동 이력이 없습니다.")
+
         # 7. 하단 다운로드 액션 바
         st.markdown("<br>", unsafe_allow_html=True)
         st.download_button(
@@ -1803,7 +1854,40 @@ with tab_search:
                     st.info(f"아카이브 전체 기간 온라인 공식 인사 기사에서 '{m_filter}' 소속 '{active_name}' 기자의 발령 기록을 찾지 못했습니다.")
             else:
                 render_search_completion_indicator(total_records=0, total_reporters=0, query_desc=active_name)
-                st.info(f"온라인 인사 기사에서 '{active_name}' 기자의 발령 기록을 찾지 못했습니다.")
+                st.info(f"공식 [인사] 기사 아카이브에서 '{active_name}' 기자의 발령 기록을 찾지 못했습니다. (평기자 전보는 외부 [인사] 기사로 배포되지 않는 경우가 많습니다.)")
+                zero_act_key = f"zero_article_activity_{clean_active}"
+                if st.button(f"'{clean_active}' 작성 기사 기반 소속 언론사·활동 기간 조회", key=f"btn_zero_act_{clean_active}"):
+                    with st.spinner(f"'{clean_active} 기자' 작성 기사 기반으로 소속 매체 및 활동 기간을 조회 중..."):
+                        st.session_state[zero_act_key] = OnlineNewsTracker.fetch_reporter_article_activity(clean_active)
+                if zero_act_key in st.session_state:
+                    z_rows = st.session_state[zero_act_key]
+                    if z_rows:
+                        df_z = pd.DataFrame([{
+                            "활동 언론사": r["media"],
+                            "최초 확인 기사일": r["first_date"] or "-",
+                            "최근 확인 기사일": r["last_date"] or "-",
+                            "확인 기사 수": f"{r['article_count']}건",
+                            "대표 기사": r["sample_url"],
+                        } for r in z_rows])
+                        st.dataframe(
+                            df_z,
+                            column_config={
+                                "활동 언론사": st.column_config.TextColumn("활동 언론사", alignment="center"),
+                                "최초 확인 기사일": st.column_config.TextColumn("최초 확인 기사일", alignment="center"),
+                                "최근 확인 기사일": st.column_config.TextColumn("최근 확인 기사일", alignment="center"),
+                                "확인 기사 수": st.column_config.TextColumn("확인 기사 수", alignment="center"),
+                                "대표 기사": st.column_config.LinkColumn(
+                                    "대표 기사",
+                                    alignment="center",
+                                    validate=r"^https?://.*",
+                                    display_text="기사 원문 열기",
+                                ),
+                            },
+                            use_container_width=True,
+                            hide_index=True,
+                        )
+                    else:
+                        st.info(f"'{clean_active} 기자'로 확인된 작성 기사 이력이 없습니다.")
 
     # 매체·부서 검색 또는 기자 이름 미입력 상태의 매체 검색 처리
     elif (search_mode == "매체·부서 검색" and (st.session_state.get("filter_media_val") or st.session_state.get("filter_dept_val") or st.session_state.get("filter_rank_val"))) or is_composite_search:

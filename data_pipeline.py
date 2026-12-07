@@ -4452,6 +4452,99 @@ class OnlineNewsTracker:
             "message": f"당일 및 최신 인사 기사에서 {len(media_news_map)}개 언론사, 총 {len(all_records)}명의 발령 소식을 성공적으로 정리했습니다."
         }
 
+    @classmethod
+    def fetch_reporter_article_activity(
+        cls,
+        reporter_name: str,
+        media_hint: str = "",
+        max_per_query: int = 40
+    ) -> List[Dict[str, Any]]:
+        """
+        공식 [인사] 기사로 외부 배포되지 않는 평기자 시절의 소속 언론사 및 활동 기간을
+        보완 추적하기 위해, Google News RSS에서 해당 기자의 작성 기사 이력을 연도 구간별로
+        조회하여 언론사별 최초~최근 보도일과 대표 기사 링크를 반환합니다.
+        """
+        import xml.etree.ElementTree as ET
+        from email.utils import parsedate_to_datetime
+
+        name = clean_search_name(reporter_name) if reporter_name else ""
+        if not name or len(name) < 2:
+            return []
+
+        queries = [
+            f'"{name} 기자"',
+            f'"{name} 기자" after:2024-01-01',
+            f'"{name} 기자" before:2024-01-01',
+            f'"{name} 기자" before:2021-01-01',
+        ]
+        if media_hint and media_hint.strip():
+            queries.append(f'"{name} 기자" "{media_hint.strip()}"')
+
+        def _query_rss(q: str) -> List[Tuple[str, str, str, str]]:
+            out: List[Tuple[str, str, str, str]] = []
+            try:
+                rss_url = (
+                    "https://news.google.com/rss/search?"
+                    f"q={urllib.parse.quote(q)}&hl=ko&gl=KR&ceid=KR:ko"
+                )
+                resp = requests.get(rss_url, headers=cls.HEADERS, timeout=6, verify=False)
+                if resp.status_code != 200:
+                    return out
+                root = ET.fromstring(resp.content)
+                for item in root.findall(".//item")[:max_per_query]:
+                    tit = html.unescape((item.findtext("title") or "").strip())
+                    link = (item.findtext("link") or "").strip()
+                    src = html.unescape((item.findtext("source") or "").strip())
+                    pub = (item.findtext("pubDate") or "").strip()
+                    if not link or not src:
+                        continue
+                    dt_str = ""
+                    if pub:
+                        try:
+                            dt_obj = parsedate_to_datetime(pub).astimezone(
+                                datetime.timezone(datetime.timedelta(hours=9))
+                            )
+                            dt_str = dt_obj.strftime("%Y-%m-%d")
+                        except Exception:
+                            pass
+                    out.append((src, dt_str, tit, link))
+            except Exception:
+                pass
+            return out
+
+        by_media: Dict[str, List[Tuple[str, str, str]]] = {}
+        seen_links: Set[str] = set()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+            futs = [ex.submit(_query_rss, q) for q in queries]
+            for fut in concurrent.futures.as_completed(futs):
+                for src, dt_str, tit, link in fut.result():
+                    if link in seen_links:
+                        continue
+                    seen_links.add(link)
+                    norm_m = normalize_media_name(src)
+                    if not (is_media_organization(norm_m) or is_media_organization(src)):
+                        continue
+                    by_media.setdefault(norm_m, []).append((dt_str, tit, link))
+
+        results: List[Dict[str, Any]] = []
+        for med, items in by_media.items():
+            dated = sorted([it for it in items if it[0]], key=lambda x: x[0])
+            first_dt = dated[0][0] if dated else ""
+            last_dt = dated[-1][0] if dated else ""
+            latest_item = dated[-1] if dated else items[0]
+            clean_tit = re.sub(r"\s*-\s*[^-]+$", "", latest_item[1]).strip() or latest_item[1]
+            results.append({
+                "media": med,
+                "first_date": first_dt,
+                "last_date": last_dt,
+                "article_count": len(items),
+                "sample_title": clean_tit[:80],
+                "sample_url": latest_item[2],
+            })
+
+        results.sort(key=lambda x: (x["last_date"], x["article_count"]), reverse=True)
+        return results
+
 
 
 # ==========================================
