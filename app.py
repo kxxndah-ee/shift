@@ -11,6 +11,7 @@ Streamlit 기반 '언론사 인사 트래커 (Media Personnel Tracker)'
 import os
 import re
 import io
+import html
 import time
 import json
 import datetime
@@ -317,6 +318,58 @@ st.markdown("""
         box-shadow: 0 2px 6px rgba(0,0,0,0.03);
     }
 
+    /* 커스텀 중앙 정렬 데이터 테이블 (헤더 및 모든 셀 완벽 가운데 정렬) */
+    .centered-table-wrap {
+        width: 100%;
+        border: 1px solid #E2E8F0;
+        border-radius: 10px;
+        background: #FFFFFF;
+        overflow-x: auto;
+        overflow-y: auto;
+        margin-bottom: 14px;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+    }
+    .centered-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.86rem;
+        color: #1E293B;
+    }
+    .centered-table thead th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background-color: #F8FAFC;
+        color: #475569;
+        font-weight: 700;
+        text-align: center !important;
+        vertical-align: middle !important;
+        padding: 10px 14px;
+        border-bottom: 1px solid #E2E8F0;
+        white-space: nowrap;
+    }
+    .centered-table tbody td {
+        text-align: center !important;
+        vertical-align: middle !important;
+        padding: 9px 14px;
+        border-bottom: 1px solid #F1F5F9;
+        white-space: nowrap;
+    }
+    .centered-table tbody tr:last-child td {
+        border-bottom: none;
+    }
+    .centered-table tbody tr:hover td {
+        background-color: #F8FAFC;
+    }
+    .centered-table a {
+        color: #2563EB;
+        text-decoration: none;
+        font-weight: 600;
+    }
+    .centered-table a:hover {
+        text-decoration: underline;
+    }
+
     /* 인사소식 데이터프레임 표 헤더 및 셀 가운데 정렬 */
     div[data-testid="stDataFrame"] div[role="grid"] div[role="columnheader"] {
         justify-content: center !important;
@@ -535,6 +588,54 @@ def render_html(html_content: str):
     """
     clean_lines = [line.strip() for line in html_content.strip().splitlines() if line.strip()]
     st.markdown("\n".join(clean_lines), unsafe_allow_html=True)
+
+
+def render_centered_table(
+    df: pd.DataFrame,
+    link_cols: Optional[Set[str]] = None,
+    link_label: str = "기사 원문 열기",
+    max_rows: int = 500,
+):
+    """
+    헤더(th)와 본문(td) 모두 완벽하게 가운데 정렬되는 반응형 HTML 테이블을 렌더링합니다.
+    Streamlit 기본 st.dataframe(canvas)의 헤더 좌측 정렬 제약을 근본적으로 해결합니다.
+    """
+    if df is None or df.empty:
+        return
+    link_cols = link_cols or set()
+    total_cnt = len(df)
+    view_df = df.head(max_rows)
+    max_h_style = "max-height: 460px;" if len(view_df) > 10 else ""
+
+    headers_html = "".join(f"<th>{html.escape(str(col))}</th>" for col in view_df.columns)
+    rows_html_parts = []
+    for _, row in view_df.iterrows():
+        cells = []
+        for col in view_df.columns:
+            raw_val = row[col]
+            val_str = "" if pd.isna(raw_val) else str(raw_val).strip()
+            if col in link_cols:
+                if val_str.startswith(("http://", "https://")):
+                    safe_url = html.escape(val_str, quote=True)
+                    cells.append(
+                        f'<td><a href="{safe_url}" target="_blank" rel="noopener noreferrer">{html.escape(link_label)}</a></td>'
+                    )
+                else:
+                    cells.append("<td></td>")
+            else:
+                cells.append(f"<td>{html.escape(val_str)}</td>")
+        rows_html_parts.append(f"<tr>{''.join(cells)}</tr>")
+
+    table_html = (
+        f'<div class="centered-table-wrap" style="{max_h_style}">'
+        f'<table class="centered-table">'
+        f"<thead><tr>{headers_html}</tr></thead>"
+        f"<tbody>{''.join(rows_html_parts)}</tbody>"
+        f"</table></div>"
+    )
+    st.markdown(table_html, unsafe_allow_html=True)
+    if total_cnt > max_rows:
+        st.caption(f"표에는 최신 {max_rows:,}건까지 표시됩니다. (전체 {total_cnt:,}건)")
 
 
 # ==========================================
@@ -1595,23 +1696,7 @@ with tab_search:
                     "확인 기사 수": f"{r['article_count']}건",
                     "대표 기사": r["sample_url"],
                 } for r in act_rows_disp])
-                st.dataframe(
-                    df_act,
-                    column_config={
-                        "활동 언론사": st.column_config.TextColumn("활동 언론사", alignment="center"),
-                        "최초 확인 기사일": st.column_config.TextColumn("최초 확인 기사일", alignment="center"),
-                        "최근 확인 기사일": st.column_config.TextColumn("최근 확인 기사일", alignment="center"),
-                        "확인 기사 수": st.column_config.TextColumn("확인 기사 수", alignment="center"),
-                        "대표 기사": st.column_config.LinkColumn(
-                            "대표 기사",
-                            alignment="center",
-                            validate=r"^https?://.*",
-                            display_text="기사 원문 열기",
-                        ),
-                    },
-                    use_container_width=True,
-                    hide_index=True,
-                )
+                render_centered_table(df_act, link_cols={"대표 기사"})
             else:
                 st.info("온라인 뉴스 검색에서 추가로 확인된 작성 기사 활동 이력이 없습니다.")
 
@@ -1721,7 +1806,7 @@ with tab_search:
                     "발령 기록": f"{len(reporter_timelines.get(r.get('reporter_id'), []))}건",
                     "식별자": r.get("reporter_id", "")
                 } for r in matched_reporters])
-                st.dataframe(df_all_matched, use_container_width=True, hide_index=True)
+                render_centered_table(df_all_matched)
 
                 # 단일 인물 선택 옵션 구성
                 rep_choice_labels = []
@@ -1776,27 +1861,7 @@ with tab_search:
                                 "성명": r.get("name", ""),
                                 "기사원문(링크주소)": r.get("article_url", "")
                             } for r in unique_matched[:5000]])
-                            st.dataframe(
-                                df_display,
-                                column_config={
-                                    "발령일자": st.column_config.TextColumn("발령일자", alignment="center"),
-                                    "언론사": st.column_config.TextColumn("언론사", alignment="center"),
-                                    "발령구분": st.column_config.TextColumn("발령구분", alignment="center"),
-                                    "부서": st.column_config.TextColumn("부서", alignment="center"),
-                                    "직급": st.column_config.TextColumn("직급", alignment="center"),
-                                    "성명": st.column_config.TextColumn("성명", alignment="center"),
-                                    "기사원문(링크주소)": st.column_config.LinkColumn(
-                                        "기사원문(링크주소)",
-                                        alignment="center",
-                                        help="클릭 시 포털 기사 원문 페이지로 이동합니다.",
-                                        validate=r"^https?://.*",
-                                        max_chars=60,
-                                        display_text="기사 원문 열기"
-                                    )
-                                },
-                                use_container_width=True, 
-                                hide_index=True
-                            )
+                            render_centered_table(df_display, link_cols={"기사원문(링크주소)"})
 
                     # 복수 언론인 전원의 개별 프로필 및 타임라인 탭 렌더링
                     render_html('<div class="topic-section-divider"></div>')
@@ -1845,27 +1910,7 @@ with tab_search:
                             "성명": r.get("name", ""),
                             "기사원문(링크주소)": r.get("article_url", "")
                         } for r in sel_timeline])
-                        st.dataframe(
-                            df_single_matched,
-                            column_config={
-                                "발령일자": st.column_config.TextColumn("발령일자", alignment="center"),
-                                "언론사": st.column_config.TextColumn("언론사", alignment="center"),
-                                "발령구분": st.column_config.TextColumn("발령구분", alignment="center"),
-                                "부서": st.column_config.TextColumn("부서", alignment="center"),
-                                "직급": st.column_config.TextColumn("직급", alignment="center"),
-                                "성명": st.column_config.TextColumn("성명", alignment="center"),
-                                "기사원문(링크주소)": st.column_config.LinkColumn(
-                                    "기사원문(링크주소)",
-                                    alignment="center",
-                                    help="클릭 시 포털 기사 원문 페이지로 이동합니다.",
-                                    validate=r"^https?://.*",
-                                    max_chars=60,
-                                    display_text="기사 원문 열기"
-                                )
-                            },
-                            use_container_width=True,
-                            hide_index=True
-                        )
+                        render_centered_table(df_single_matched, link_cols={"기사원문(링크주소)"})
 
                     # 2. 선택된 인물 단독 프로필 렌더링
                     render_single_reporter_profile(selected_rep, sel_timeline, db, key_suffix=f"sel_single_{sel_idx}")
@@ -1898,27 +1943,7 @@ with tab_search:
                             "성명": r.get("name", ""),
                             "기사원문(링크주소)": r.get("article_url", "")
                         } for r in unique_matched[:5000]])
-                        st.dataframe(
-                            df_display,
-                            column_config={
-                                "발령일자": st.column_config.TextColumn("발령일자", alignment="center"),
-                                "언론사": st.column_config.TextColumn("언론사", alignment="center"),
-                                "발령구분": st.column_config.TextColumn("발령구분", alignment="center"),
-                                "부서": st.column_config.TextColumn("부서", alignment="center"),
-                                "직급": st.column_config.TextColumn("직급", alignment="center"),
-                                "성명": st.column_config.TextColumn("성명", alignment="center"),
-                                "기사원문(링크주소)": st.column_config.LinkColumn(
-                                    "기사원문(링크주소)",
-                                    alignment="center",
-                                    help="클릭 시 포털 기사 원문 페이지로 이동합니다.",
-                                    validate=r"^https?://.*",
-                                    max_chars=60,
-                                    display_text="기사 원문 열기"
-                                )
-                            },
-                            use_container_width=True, 
-                            hide_index=True
-                        )
+                        render_centered_table(df_display, link_cols={"기사원문(링크주소)"})
 
                 timeline_single = db.get_reporter_timeline(rep_single["reporter_id"], name=rep_single.get("name", ""), media=rep_single.get("current_media", ""))
                 render_single_reporter_profile(rep_single, timeline_single, db, key_suffix="single_0")
@@ -1955,7 +1980,7 @@ with tab_search:
                         "역대 소속 부서 (타부서 이력)": format_dept_journey_str(other_timelines.get(r.get("reporter_id"), [])),
                         "발령 기록": f"{len(other_timelines.get(r.get('reporter_id'), []))}건"
                     } for r in other_reps])
-                    st.dataframe(df_other, use_container_width=True, hide_index=True)
+                    render_centered_table(df_other)
 
                     if len(other_reps) == 1:
                         o_rep = other_reps[0]
@@ -2011,23 +2036,7 @@ with tab_search:
                         "확인 기사 수": f"{r['article_count']}건",
                         "대표 기사": r["sample_url"],
                     } for r in z_rows])
-                    st.dataframe(
-                        df_z,
-                        column_config={
-                            "활동 추적 기간": st.column_config.TextColumn("활동 추적 기간", alignment="center"),
-                            "성명": st.column_config.TextColumn("성명", alignment="center"),
-                            "활동 언론사": st.column_config.TextColumn("활동 언론사", alignment="center"),
-                            "확인 기사 수": st.column_config.TextColumn("확인 기사 수", alignment="center"),
-                            "대표 기사": st.column_config.LinkColumn(
-                                "대표 기사",
-                                alignment="center",
-                                validate=r"^https?://.*",
-                                display_text="기사 원문 열기",
-                            ),
-                        },
-                        use_container_width=True,
-                        hide_index=True,
-                    )
+                    render_centered_table(df_z, link_cols={"대표 기사"})
                 else:
                     st.info(f"'{clean_active} 기자'로 확인된 작성 기사 이력이 없습니다.")
 
@@ -2225,27 +2234,7 @@ with tab_search:
                 "성명": r.get("name", ""),
                 "기사원문(링크주소)": r.get("article_url", "")
             } for r in unique_matched[:5000]])
-            st.dataframe(
-                df_display,
-                column_config={
-                    "발령일자": st.column_config.TextColumn("발령일자", alignment="center"),
-                    "언론사": st.column_config.TextColumn("언론사", alignment="center"),
-                    "발령구분": st.column_config.TextColumn("발령구분", alignment="center"),
-                    "부서": st.column_config.TextColumn("부서", alignment="center"),
-                    "직급": st.column_config.TextColumn("직급", alignment="center"),
-                    "성명": st.column_config.TextColumn("성명", alignment="center"),
-                    "기사원문(링크주소)": st.column_config.LinkColumn(
-                        "기사원문(링크주소)",
-                        alignment="center",
-                        help="클릭 시 포털 기사 원문 페이지로 이동합니다.",
-                        validate=r"^https?://.*",
-                        max_chars=60,
-                        display_text="기사 원문 열기"
-                    )
-                },
-                use_container_width=True, 
-                hide_index=True
-            )
+            render_centered_table(df_display, link_cols={"기사원문(링크주소)"})
 
             # 해당 부서 등록 언론인 전체 명단 및 프로필 상세 조회
             if filtered_reporters:
@@ -2277,7 +2266,7 @@ with tab_search:
                     "역대 소속 부서 (타부서 이력)": format_dept_journey_str(dept_timelines.get(r.get("reporter_id"), [])),
                     "발령 기록": f"{len(dept_timelines.get(r.get('reporter_id'), []))}건"
                 } for r in filtered_reporters])
-                st.dataframe(df_dept_reps, use_container_width=True, hide_index=True)
+                render_centered_table(df_dept_reps)
 
                 if len(filtered_reporters) > 1:
                     # 이름 목록 구성 (이름만 나열, 동명이인이 있을 경우에만 최소 식별 정보 병기)
@@ -2436,27 +2425,7 @@ with tab_search:
                 "성명": r.get("name", ""),
                 "기사원문(링크주소)": r.get("article_url", "")
             } for r in unique_matched[:5000]])
-            st.dataframe(
-                df_display,
-                column_config={
-                    "발령일자": st.column_config.TextColumn("발령일자", alignment="center"),
-                    "언론사": st.column_config.TextColumn("언론사", alignment="center"),
-                    "발령구분": st.column_config.TextColumn("발령구분", alignment="center"),
-                    "부서": st.column_config.TextColumn("부서", alignment="center"),
-                    "직급": st.column_config.TextColumn("직급", alignment="center"),
-                    "성명": st.column_config.TextColumn("성명", alignment="center"),
-                    "기사원문(링크주소)": st.column_config.LinkColumn(
-                        "기사원문(링크주소)",
-                        alignment="center",
-                        help="클릭 시 포털 기사 원문 페이지로 이동합니다.",
-                        validate=r"^https?://.*",
-                        max_chars=60,
-                        display_text="기사 원문 열기"
-                    )
-                },
-                use_container_width=True, 
-                hide_index=True
-            )
+            render_centered_table(df_display, link_cols={"기사원문(링크주소)"})
 
 
 # =========================================================================
@@ -2706,27 +2675,7 @@ with tab_monitoring:
         
         if table_rows:
             df_table = pd.DataFrame(table_rows)
-            st.dataframe(
-                df_table,
-                column_config={
-                    "발령일자": st.column_config.TextColumn("발령일자", alignment="center"),
-                    "언론사": st.column_config.TextColumn("언론사", alignment="center"),
-                    "발령구분": st.column_config.TextColumn("발령구분", alignment="center"),
-                    "부서": st.column_config.TextColumn("부서", alignment="center"),
-                    "직급": st.column_config.TextColumn("직급", alignment="center"),
-                    "성명": st.column_config.TextColumn("성명", alignment="center"),
-                    "기사원문(링크주소)": st.column_config.LinkColumn(
-                        "기사원문(링크주소)",
-                        alignment="center",
-                        help="클릭 시 포털 기사 원문 페이지로 이동합니다.",
-                        validate=r"^https?://.*",
-                        max_chars=60,
-                        display_text="기사 원문 열기"
-                    )
-                },
-                use_container_width=True, 
-                hide_index=True
-            )
+            render_centered_table(df_table, link_cols={"기사원문(링크주소)"})
 
             # 엑셀 다운로드
             dl_buf = io.BytesIO()
