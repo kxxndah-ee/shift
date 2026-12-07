@@ -1194,7 +1194,7 @@ class PersonnelRegexParser:
                         break
                 if item_act_found and not item_rank_found:
                     current_section_rank = ""
-                if item_has_header and not any(cls.clean_name(t) for t in item.split()):
+                if item_has_header and not _has_valid_person_name(item):
                     continue
 
                 # 이메일 추출
@@ -1230,16 +1230,20 @@ class PersonnelRegexParser:
                 item_clean = re.sub(r"\((?:[가-힣\w\s·-]*?(?:대우|급|승진|전보|보임|임용|보직|선임|직대|겸|전)[가-힣\w\s·-]*?)\)", "", item_clean)
                 # 2) 한자 표기 괄호 제거 (예: 홍길동(洪吉童))
                 item_clean = re.sub(r"\([一-龥\s]+\)", "", item_clean)
-                # 3) 직책/부서 뒤 괄호 안에 인명(단수 또는 복수 나열)이 있는 경우
-                # 예: 정치부장(홍길동), 사회부(홍길동·김철수·이영희), 산업부(김용재, 이영기)
+                # 3) 직책/부서 뒤 괄호 안에 인명(단수 또는 복수 나열)이 있거나, 인명 뒤 괄호 안에 부서/직급이 있는 경우
+                # 예: 정치부장(홍길동), 사회부(홍길동·김철수·이영희), 홍길동(정치부), 김철수(산업부 기자)
                 def _expand_paren_names(m_obj):
-                    prefix_tok = m_obj.group(1)
+                    prefix_tok = m_obj.group(1).strip()
                     inner = m_obj.group(2).strip()
                     cand_toks = [t.strip() for t in re.split(r"[,·ㆍ\s]+", inner) if t.strip()]
                     if cand_toks and all(cls.clean_name(ct) for ct in cand_toks):
                         return f"{prefix_tok} " + " ".join(cand_toks)
+                    # 인명(부서/직급) 형태: 예) 홍길동(정치부), 김철수(산업부 기자)
+                    if cls.clean_name(prefix_tok) and len(inner) <= 22:
+                        if any(inner.endswith(sfx) for sfx in ("부", "팀", "실", "국", "센터", "본부", "기자", "부장", "차장", "팀장", "국장", "위원", "에디터")):
+                            return f", {inner} {prefix_tok}, "
                     return m_obj.group(0)
-                item_clean = re.sub(r"([가-힣A-Za-z0-9·]{2,})\(([가-힣,·ㆍ\s]{2,})\)", _expand_paren_names, item_clean)
+                item_clean = re.sub(r"([가-힣A-Za-z0-9·]{2,})\(([가-힣A-Za-z0-9,·ㆍ/\s-]{2,25})\)", _expand_paren_names, item_clean)
                 # 4) 통신사 출처 및 잔여 괄호 정리
                 item_clean = re.sub(r"\([^)]*(?:연합뉴스|뉴스1|끝)[^)]*\)", "", item_clean)
                 item_clean = re.sub(r"\([^)]*=[^)]*\)", "", item_clean)
@@ -1497,8 +1501,12 @@ class PersonnelRegexParser:
                                 extracted_dept = "본사" if first in EXECUTIVE_RANKS else (cur_dept or "본사")
                             else:
                                 extracted_dept = first
-                                # 새 부서명이 직급 없이 단독 제시된 경우(예: ▲사회부 홍길동 김철수) 이전 간부 직급 오염 방지
-                                extracted_rank = section_rank or ("기자" if part_idx == 0 and first.endswith(("부", "팀", "실", "센터", "국")) else (cur_rank or "기자"))
+                                # 새 부서명이 직급 없이 단독 제시된 경우(예: ▲사회부 홍길동, 김철수) 이전 간부 직급 오염 방지
+                                if part_idx == 0 and first.endswith(("부", "팀", "실", "센터", "국")):
+                                    extracted_rank = section_rank or "기자"
+                                    rank_explicitly_found = True
+                                else:
+                                    extracted_rank = section_rank or cur_rank or "기자"
                     else:
                         full_str = " ".join(other_tokens)
                         slash_rank_match = re.search(r"((?:부국장|부장|차장|팀장|국장|실장|기자|수습기자|위원|대우|에디터)/(?:부국장|부장|차장|팀장|국장|실장|기자|위원|대우|에디터))$", full_str)
@@ -1521,7 +1529,11 @@ class PersonnelRegexParser:
                                     extracted_dept = cur_dept or "본사"
                             else:
                                 extracted_dept = full_str
-                                extracted_rank = section_rank or ("기자" if part_idx == 0 and other_tokens[-1].endswith(("부", "팀", "실", "센터", "국")) else (cur_rank or "기자"))
+                                if part_idx == 0 and other_tokens[-1].endswith(("부", "팀", "실", "센터", "국")):
+                                    extracted_rank = section_rank or "기자"
+                                    rank_explicitly_found = True
+                                else:
+                                    extracted_rank = section_rank or cur_rank or "기자"
 
             # 5. 토큰이 1개로 붙어있는 경우 (예: "건설부동산부장김희준" or "홍길동정치부장")
             elif len(tokens) == 1:

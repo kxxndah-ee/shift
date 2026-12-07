@@ -143,6 +143,20 @@ def fetch_google_news_rss(queries: List[str], seen_urls: Set[str], days: int = 1
     return arts
 
 
+STRICT_OFFICIAL_TITLE = re.compile(
+    r"(?:\[인사\]|<인사>|【인사】|\(인사\)|〈인사〉|\[인사발령\]|<인사발령>|\[언론사\s*인사\]|◇\s*인사|◆\s*인사)"
+)
+PROSE_TITLE_NOISE = re.compile(
+    r"(?:그룹,|임원인사…|임원인사\.\.\.|논란|추진단장에|경영리더|CEO|세대교체|연임·|자진사퇴|부적격|단행|물갈이|파격|발탁…)"
+)
+KOREAN_SURNAMES = set(
+    "김이박최정강조윤장임한오서신권황안송전홍유고문양손배백허남심노하곽성차주우구"
+    "나민진지엄채원천방공현함변염여추도소석선설마길연위표명기반라왕금옥육인맹제"
+    "모탁국어은편용예경봉사부피감단도두류복빈설승시어여오옥온용우원위유육윤은음"
+    "인임장전정제조주지진차채천최추탁태판팽편표풍피하한함허현형호홍화황"
+)
+
+
 def is_valid_record(r: Dict[str, Any], cutoff_date: str, today_kst: str) -> bool:
     pub_date = str(r.get("pub_date", "")).strip()[:10]
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", pub_date):
@@ -150,20 +164,23 @@ def is_valid_record(r: Dict[str, Any], cutoff_date: str, today_kst: str) -> bool
     if pub_date < cutoff_date or pub_date > today_kst:
         return False
     art_title = str(r.get("article_title", "")).strip()
-    if art_title and "인사" not in art_title:
-        return False
+    if art_title:
+        if len(art_title) > 85 or PROSE_TITLE_NOISE.search(art_title) or not STRICT_OFFICIAL_TITLE.search(art_title):
+            return False
     m_norm = normalize_media_name(r.get("media", ""))
     if not m_norm or not is_media_organization(m_norm):
         return False
-    if m_norm in ("방송통신", "방송미디어통신", "방송통신심의", "한국신문잉크", "실시간뉴스", "교회연합신문") or m_norm.endswith(("부문", "본부", "편집국", "보도국", "위원회")):
+    if m_norm in ("방송통신", "방송미디어통신", "방송통신심의", "한국신문잉크", "실시간뉴스", "교회연합신문", "기자협회보") or m_norm.endswith(("부문", "본부", "편집국", "보도국", "위원회")):
         return False
     dept = str(r.get("dept", "")).strip()
-    if len(dept) > 35 or is_excluded_department(dept):
+    if not dept or len(dept) > 35 or is_excluded_department(dept):
         return False
     nm = PersonnelRegexParser.clean_name(r.get("name", ""))
     if not nm or len(nm) < 2 or nm in STOPWORDS:
         return False
-    if not re.match(r"^[가-힣]{2,4}$", nm):
+    if not re.match(r"^[가-힣]{2,4}$", nm) or nm[0] not in KOREAN_SURNAMES:
+        return False
+    if len(nm) == 4 and nm[:2] not in ("남궁", "황보", "선우", "제갈", "사공", "독고", "서문"):
         return False
     r["pub_date"] = pub_date
     r["media"] = m_norm
