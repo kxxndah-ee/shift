@@ -1148,7 +1148,7 @@ with tab_search:
         depts = []
         for item in sorted(timeline_list, key=lambda x: str(x.get("pub_date", ""))):
             d = item.get("dept", "").strip()
-            if d and d not in ["본사", "미표기", "기자"] and d not in depts:
+            if d and d not in ["본사", "미표기", "기자", "취재/보도"] and d not in depts:
                 depts.append(d)
         return " ➔ ".join(depts) if len(depts) > 1 else (depts[0] if depts else "본사")
 
@@ -1158,11 +1158,62 @@ with tab_search:
             return
 
         metrics = generate_career_profile_metrics(timeline, reporter_obj)
-        all_jc = db_inst.get_job_changes(limit=500)
+        all_jc = db_inst.get_job_changes(limit=5000)
         rep_jc = [jc for jc in all_jc if jc.get("reporter_id") == reporter_obj.get("reporter_id") or jc.get("name") == reporter_obj.get("name")]
 
-        excel_bytes = generate_career_excel(reporter_obj, timeline, rep_jc)
-        df_timeline = pd.DataFrame(timeline).drop(columns=["email"], errors="ignore")
+        current_media = reporter_obj.get("current_media", "")
+        current_dept = reporter_obj.get("current_dept", "")
+        current_rank = reporter_obj.get("current_rank", "")
+        dept_journey_txt = " ➔ ".join(metrics.get("all_departments", [])) if metrics.get("all_departments") else current_dept
+
+        # 공식 [인사] 아카이브가 2건 이하이거나 2년 미만인 평기자/신규 인물의 경우 작성 기사 기반 과거 매체 활동을 자동 보완 조회
+        # 주의: 네트워크 일시 타임아웃 등으로 빈 목록([])이 반환된 경우 캐시/세션에 영구 고정하지 않음
+        act_state_key = f"article_activity_{reporter_obj.get('reporter_id', '')}_{reporter_obj['name']}_{key_suffix}"
+        off_first_yr = int(metrics.get("first_year", 2026) or 2026)
+        off_last_yr = int(metrics.get("last_year", 2026) or 2026)
+        is_sparse_history = (len(timeline) <= 2) or ((off_last_yr - off_first_yr) < 2)
+
+        if is_sparse_history and not st.session_state.get(act_state_key):
+            with st.spinner(f"'{reporter_obj['name']} 기자' 과거 작성 기사 기반 매체 활동 이력을 확인 중..."):
+                fetched_act = OnlineNewsTracker.fetch_reporter_article_activity(
+                    reporter_obj["name"], media_hint=current_media
+                )
+                if fetched_act:
+                    st.session_state[act_state_key] = fetched_act
+
+        raw_act_rows = st.session_state.get(act_state_key, [])
+        norm_cur_med = normalize_media_name(current_media) if current_media else ""
+        # 동명이인/유명인 오탐 방지: 6개 이상 매체에서 동시에 등장하면 현재 소속 매체 기사만 안전 필터링
+        is_homonym_noisy = len(raw_act_rows) >= 6
+        if is_homonym_noisy and norm_cur_med:
+            act_rows = [ar for ar in raw_act_rows if normalize_media_name(ar.get("media", "")) == norm_cur_med]
+        else:
+            act_rows = [ar for ar in raw_act_rows if ar.get("article_count", 0) >= 2 or normalize_media_name(ar.get("media", "")) == norm_cur_med]
+
+        has_current_media_match = (not norm_cur_med) or any(normalize_media_name(ar.get("media", "")) == norm_cur_med for ar in act_rows)
+        can_auto_merge_activity = bool(act_rows) and (not is_homonym_noisy) and has_current_media_match and (len(act_rows) <= 5)
+
+        # 타임라인/엑셀/CSV에 작성 기사 기반 과거 매체 이력(공식 [인사]에 없는 타 매체)도 함께 병합
+        combined_timeline = list(timeline)
+        if can_auto_merge_activity:
+            existing_tl_medias = {normalize_media_name(t.get("media", "")) for t in combined_timeline}
+            for ar in act_rows:
+                ar_med = normalize_media_name(ar.get("media", ""))
+                if ar_med and ar_med not in existing_tl_medias and ar.get("first_date"):
+                    combined_timeline.append({
+                        "pub_date": ar["first_date"],
+                        "media": ar["media"],
+                        "dept": "취재/보도",
+                        "rank_title": "기자",
+                        "action_type": "이직/기사활동 확인",
+                        "domain": metrics.get("primary_domain", "일반"),
+                        "article_title": ar.get("sample_title", ""),
+                        "article_url": ar.get("sample_url", ""),
+                        "raw_text": f"작성 기사 기반 매체 활동 확인 ({ar['media']}, {ar['first_date']} ~ {ar['last_date']}, 총 {ar['article_count']}건)"
+                    })
+
+        excel_bytes = generate_career_excel(reporter_obj, combined_timeline, rep_jc)
+        df_timeline = pd.DataFrame(combined_timeline).drop(columns=["email"], errors="ignore")
         csv_bytes = df_timeline.to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig")
 
         # 1. 상단 프로필 헤더 및 다운로드 액션 바
@@ -1195,37 +1246,6 @@ with tab_search:
                 use_container_width=True,
                 key=f"dl_csv_top_{key_suffix}"
             )
-
-        current_media = reporter_obj.get("current_media", "")
-        current_dept = reporter_obj.get("current_dept", "")
-        current_rank = reporter_obj.get("current_rank", "")
-        dept_journey_txt = " ➔ ".join(metrics.get("all_departments", [])) if metrics.get("all_departments") else current_dept
-
-        # 공식 [인사] 아카이브가 2건 이하이거나 2년 미만인 평기자/신규 인물의 경우 작성 기사 기반 과거 매체 활동을 자동 보완 조회
-        @st.cache_data(ttl=1800, show_spinner=False)
-        def _cached_article_activity(rep_name: str, med_hint: str = ""):
-            return OnlineNewsTracker.fetch_reporter_article_activity(rep_name, media_hint=med_hint)
-
-        act_state_key = f"article_activity_{reporter_obj.get('reporter_id', '')}_{reporter_obj['name']}_{key_suffix}"
-        off_first_yr = int(metrics.get("first_year", 2026) or 2026)
-        off_last_yr = int(metrics.get("last_year", 2026) or 2026)
-        is_sparse_history = (len(timeline) <= 2) or ((off_last_yr - off_first_yr) < 2)
-
-        if is_sparse_history and act_state_key not in st.session_state:
-            with st.spinner(f"'{reporter_obj['name']} 기자' 과거 작성 기사 기반 매체 활동 이력을 확인 중..."):
-                st.session_state[act_state_key] = _cached_article_activity(reporter_obj["name"], current_media)
-
-        raw_act_rows = st.session_state.get(act_state_key, [])
-        norm_cur_med = normalize_media_name(current_media) if current_media else ""
-        # 동명이인/유명인 오탐 방지: 6개 이상 매체에서 동시에 등장하면 현재 소속 매체 기사만 안전 필터링
-        is_homonym_noisy = len(raw_act_rows) >= 6
-        if is_homonym_noisy and norm_cur_med:
-            act_rows = [ar for ar in raw_act_rows if normalize_media_name(ar.get("media", "")) == norm_cur_med]
-        else:
-            act_rows = [ar for ar in raw_act_rows if ar.get("article_count", 0) >= 2 or normalize_media_name(ar.get("media", "")) == norm_cur_med]
-
-        has_current_media_match = (not norm_cur_med) or any(normalize_media_name(ar.get("media", "")) == norm_cur_med for ar in act_rows)
-        can_auto_merge_activity = bool(act_rows) and (not is_homonym_noisy) and has_current_media_match and (len(act_rows) <= 5)
 
         eff_first_date = str(metrics.get("first_date", "") or "")
         eff_last_date = str(metrics.get("last_date", "") or "")
@@ -1370,10 +1390,11 @@ with tab_search:
         elif aff_list:
             roadmap_html = '<div class="roadmap-container">'
             for idx, aff in enumerate(aff_list):
+                aff_yr_txt = f"{aff['start_year']}년 ~ {aff['end_year']}년" if aff.get("start_year") != aff.get("end_year") else f"{aff['start_year']}년"
                 roadmap_html += f"""
                 <div class="roadmap-node">
                     <div class="roadmap-media">{aff['media']}</div>
-                    <div class="roadmap-period">{aff['start_year']}년 ~ {aff['end_year']}년 : {aff['last_dept']} {aff['last_rank']}</div>
+                    <div class="roadmap-period">{aff_yr_txt} : {aff['last_dept']} {aff['last_rank']}</div>
                 </div>
                 """
                 if idx < len(aff_list) - 1:
@@ -1484,8 +1505,9 @@ with tab_search:
         """)
         st.caption("기사 원문 링크를 클릭하면 해당 시점의 실제 뉴스 기사 웹페이지로 이동합니다.")
 
+        # 타임라인은 상단에서 이미 병합된 combined_timeline을 최신순으로 정렬 표시
         timeline_desc = sorted(
-            timeline,
+            combined_timeline,
             key=lambda x: str(x.get("pub_date", "1970-01-01"))[:10],
             reverse=True
         )
@@ -1549,10 +1571,17 @@ with tab_search:
         """)
         st.caption("공식 [인사] 기사로 외부 배포되지 않는 평기자 시절의 소속 언론사 및 활동 연도를 실제 작성 기사 기록으로 보완 조회합니다.")
 
-        if not is_sparse_history:
+        if (not is_sparse_history) or (not st.session_state.get(act_state_key)):
             if st.button(f"'{reporter_obj['name']}' 작성 기사 기반 과거 매체 활동 조회", key=f"btn_art_act_{key_suffix}"):
                 with st.spinner(f"'{reporter_obj['name']} 기자' 작성 기사 기반 언론사 활동 기간을 조회 중..."):
-                    st.session_state[act_state_key] = _cached_article_activity(reporter_obj["name"], current_media)
+                    fetched_manual = OnlineNewsTracker.fetch_reporter_article_activity(
+                        reporter_obj["name"], media_hint=current_media
+                    )
+                    if fetched_manual:
+                        st.session_state[act_state_key] = fetched_manual
+                        st.rerun()
+                    else:
+                        st.info("온라인 뉴스 검색에서 추가로 확인된 작성 기사 활동 이력이 없습니다.")
 
         if act_state_key in st.session_state:
             act_rows_disp = act_rows

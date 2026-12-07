@@ -15,6 +15,7 @@ import os
 import io
 import re
 import html
+import time
 import sqlite3
 import datetime
 import json
@@ -4576,34 +4577,41 @@ class OnlineNewsTracker:
 
         def _query_rss(q: str) -> List[Tuple[str, str, str, str]]:
             out: List[Tuple[str, str, str, str]] = []
-            try:
-                rss_url = (
-                    "https://news.google.com/rss/search?"
-                    f"q={urllib.parse.quote(q)}&hl=ko&gl=KR&ceid=KR:ko"
-                )
-                resp = requests.get(rss_url, headers=cls.HEADERS, timeout=6, verify=False)
-                if resp.status_code != 200:
-                    return out
-                root = ET.fromstring(resp.content)
-                for item in root.findall(".//item")[:max_per_query]:
-                    tit = html.unescape((item.findtext("title") or "").strip())
-                    link = (item.findtext("link") or "").strip()
-                    src = html.unescape((item.findtext("source") or "").strip())
-                    pub = (item.findtext("pubDate") or "").strip()
-                    if not link or not src:
+            rss_url = (
+                "https://news.google.com/rss/search?"
+                f"q={urllib.parse.quote(q)}&hl=ko&gl=KR&ceid=KR:ko"
+            )
+            for attempt in range(2):
+                try:
+                    resp = requests.get(rss_url, headers=cls.HEADERS, timeout=10, verify=False)
+                    if resp.status_code != 200:
+                        if attempt == 0:
+                            time.sleep(0.4)
+                            continue
+                        return out
+                    root = ET.fromstring(resp.content)
+                    for item in root.findall(".//item")[:max_per_query]:
+                        tit = html.unescape((item.findtext("title") or "").strip())
+                        link = (item.findtext("link") or "").strip()
+                        src = html.unescape((item.findtext("source") or "").strip())
+                        pub = (item.findtext("pubDate") or "").strip()
+                        if not link or not src:
+                            continue
+                        dt_str = ""
+                        if pub:
+                            try:
+                                dt_obj = parsedate_to_datetime(pub).astimezone(
+                                    datetime.timezone(datetime.timedelta(hours=9))
+                                )
+                                dt_str = dt_obj.strftime("%Y-%m-%d")
+                            except Exception:
+                                pass
+                        out.append((src, dt_str, tit, link))
+                    break
+                except Exception:
+                    if attempt == 0:
+                        time.sleep(0.4)
                         continue
-                    dt_str = ""
-                    if pub:
-                        try:
-                            dt_obj = parsedate_to_datetime(pub).astimezone(
-                                datetime.timezone(datetime.timedelta(hours=9))
-                            )
-                            dt_str = dt_obj.strftime("%Y-%m-%d")
-                        except Exception:
-                            pass
-                    out.append((src, dt_str, tit, link))
-            except Exception:
-                pass
             return out
 
         by_media: Dict[str, List[Tuple[str, str, str]]] = {}
@@ -5656,6 +5664,7 @@ class MediaDatabase:
 
             if name:
                 existing_reps_keys = {(r.get("name"), normalize_media_name(r.get("current_media", ""))) for r in rows}
+                existing_rep_ids = {r.get("reporter_id") for r in rows if r.get("reporter_id")}
                 pr_query = "SELECT * FROM personnel_records WHERE name LIKE ?"
                 pr_params = [f"%{name}%"]
                 if media:
@@ -5670,7 +5679,8 @@ class MediaDatabase:
                     for pr in pr_rows:
                         pr_name = pr.get("name", "").strip()
                         pr_med = normalize_media_name(pr.get("media", ""))
-                        if not pr_name or (pr_name, pr_med) in existing_reps_keys:
+                        pr_rid = pr.get("reporter_id", "")
+                        if not pr_name or (pr_name, pr_med) in existing_reps_keys or (pr_rid and pr_rid in existing_rep_ids):
                             continue
                         k = (pr_name, pr_med)
                         if k not in grouped_by_media:
@@ -6210,18 +6220,27 @@ def generate_career_profile_metrics(timeline: List[Dict[str, Any]], reporter_obj
         except Exception:
             y = first_year
 
+        y_end = y
+        raw_t = str(item.get("raw_text", "") or "")
+        span_m = re.search(r"(\d{4})-\d{2}-\d{2}\s*~\s*(\d{4})-\d{2}-\d{2}", raw_t)
+        if span_m:
+            try:
+                y_end = max(y_end, int(span_m.group(2)))
+            except Exception:
+                pass
+
         if not current_aff or current_aff["media"] != m:
             if current_aff:
                 affiliation_journey.append(current_aff)
             current_aff = {
                 "media": m,
                 "start_year": y,
-                "end_year": y,
+                "end_year": y_end,
                 "last_rank": item.get("rank_title", "기자"),
                 "last_dept": item.get("dept", "본사")
             }
         else:
-            current_aff["end_year"] = max(current_aff["end_year"], y)
+            current_aff["end_year"] = max(current_aff["end_year"], y_end)
             current_aff["last_rank"] = item.get("rank_title", current_aff["last_rank"])
             current_aff["last_dept"] = item.get("dept", current_aff["last_dept"])
     if current_aff:
@@ -6232,7 +6251,7 @@ def generate_career_profile_metrics(timeline: List[Dict[str, Any]], reporter_obj
     current_dept_entry = None
     for item in sorted_items:
         dept = item.get("dept", "").strip()
-        if not dept or dept in ["본사", "미표기", "기자"]:
+        if not dept or dept in ["본사", "미표기", "기자", "취재/보도"]:
             continue
         m = item.get("media", "").strip()
         y_str = str(item.get("pub_date", ""))[:4]
@@ -6296,7 +6315,10 @@ def generate_career_profile_metrics(timeline: List[Dict[str, Any]], reporter_obj
     primary_domain = domain_breakdown[0]["domain"] if domain_breakdown else "일반"
 
     # 5. 이직 및 발령 통계
-    job_change_count = sum(1 for item in sorted_items if "이직" in item.get("action_type", ""))
+    job_change_count = max(
+        sum(1 for item in sorted_items if "이직" in item.get("action_type", "")),
+        max(0, len(affiliation_journey) - 1),
+    )
     promotion_count = sum(1 for item in sorted_items if "승진" in item.get("action_type", ""))
 
     return {
