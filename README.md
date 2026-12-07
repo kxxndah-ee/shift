@@ -1,10 +1,10 @@
-# 📰 언론사 인사 트래커 (Media Personnel Tracker)
+# Shift
 
-한국언론진흥재단 **빅카인즈(BIG Kinds)**의 대량 인사 발령 기사 텍스트와 **네이버 뉴스 바이라인 이메일** 식별 방식을 결합하여, 언론인의 이동(승진, 보직 이동, 매체 간 이직)을 추적하고 검색할 수 있는 풀스택 Streamlit 웹 애플리케이션입니다.
+국내 주요 언론사 인사 발령 및 커리어 트래커
 
 ---
 
-## 🌟 핵심 기능 및 알고리즘
+## 핵심 기능 및 알고리즘
 
 ### 1. 빅카인즈 대량 발령 기사 Regex 고속 파서
 - 한국 언론사 특유의 발령 기호(`◆`, `◇`, `▲`, `△`, `■`, `◎`, `·` 등)와 섹션 헤더(`<승진>`, `<전보>`, `[국장급]`)를 분석.
@@ -30,7 +30,7 @@
 
 ---
 
-## 📁 프로젝트 디렉토리 구조
+## 프로젝트 디렉토리 구조
 
 ```plaintext
 media_personnel_tracker/
@@ -52,7 +52,7 @@ media_personnel_tracker/
 
 ---
 
-## 🚀 빠른 시작 (Local Quickstart)
+## 빠른 시작 (Local Quickstart)
 
 ### 1. 패키지 설치
 ```bash
@@ -72,7 +72,7 @@ streamlit run app.py
 
 ---
 
-## ☁️ Streamlit Community Cloud 배포 가이드
+## Streamlit Community Cloud 배포 가이드
 
 1. **GitHub 저장소 푸시:**
    - 본 프로젝트 폴더를 본인의 GitHub 저장소에 푸시합니다.
@@ -97,7 +97,7 @@ streamlit run app.py
 
 ---
 
-## 🔑 네이버 뉴스 검색 API 발급 안내 (선택 사항)
+## 네이버 뉴스 검색 API 발급 안내 (선택 사항)
 
 1. [네이버 개발자 센터](https://developers.naver.com/) 접속 및 로그인
 2. **Application ➔ 애플리케이션 등록** 메뉴 이동
