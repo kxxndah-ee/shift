@@ -1250,14 +1250,36 @@ with tab_search:
                 if len(ld) >= 4 and ld[:4].isdigit():
                     eff_last_yr = max(eff_last_yr, int(ld[:4]))
 
-        eff_media_count = max(len(all_medias_set), len(metrics.get("affiliation_journey", [])))
+        aff_list = metrics.get("affiliation_journey", [])
+        eff_media_count = max(len(all_medias_set), len(aff_list))
+        eff_job_change_count = max(metrics.get("job_change_count", 0), max(0, eff_media_count - 1))
         period_sub_txt = (
             f"공식 발령 {metrics.get('total_records', len(timeline))}건 · 기사 활동 {len(act_rows)}개 매체 확인"
             if can_auto_merge_activity
             else f"총 {metrics.get('total_records', len(timeline))}건 발령 기록"
         )
 
-        # 2. 프로필 요약 카드 (활동 추적 기간을 이름 앞으로 배치)
+        # 프로필 카드 내 역대 소속 언론사(이직 경로) 요약 문자열 생성
+        if can_auto_merge_activity and (len(act_rows) > len(aff_list) or eff_first_yr < off_first_yr):
+            _act_chrono_summary = sorted(act_rows, key=lambda x: x.get("first_date") or "9999-99-99")
+            _m_nodes = []
+            for ar in _act_chrono_summary:
+                sy = ar["first_date"][:4] if ar.get("first_date") else "?"
+                ey = ar["last_date"][:4] if ar.get("last_date") else "?"
+                if normalize_media_name(ar["media"]) == norm_cur_med and str(eff_last_yr) > ey:
+                    ey = str(eff_last_yr)
+                yr_span = f"{sy}~{ey}" if sy != ey else sy
+                _m_nodes.append(f"{ar['media']}({yr_span})")
+            media_journey_txt = " ➔ ".join(_m_nodes)
+        elif aff_list:
+            media_journey_txt = " ➔ ".join(
+                f"{a['media']}({a['start_year']}~{a['end_year']})" if a.get("start_year") != a.get("end_year") else f"{a['media']}({a.get('start_year', '')})"
+                for a in aff_list
+            )
+        else:
+            media_journey_txt = current_media or "미상"
+
+        # 2. 프로필 요약 카드 (활동 추적 기간을 이름 앞으로 배치, 이직 배지 및 역대 소속 언론사 경로 포함)
         render_html(f"""
         <div class="profile-card">
             <div class="profile-name">
@@ -1266,13 +1288,14 @@ with tab_search:
                 <span class="badge badge-transfer">{current_media}</span>
                 <span class="badge badge-normal">{current_dept}</span>
                 <span class="badge badge-promotion">{current_rank}</span>
-                {'<span class="badge badge-jobchange">이직 ' + str(metrics.get('job_change_count', 0)) + '회</span>' if metrics.get('job_change_count', 0) > 0 else ''}
+                {'<span class="badge badge-jobchange">이직 ' + str(eff_job_change_count) + '회</span>' if eff_job_change_count > 0 else ''}
             </div>
             <div class="profile-meta">
-                • <b>활동 추적 기간:</b> {eff_first_date} ~ {eff_last_date} ({period_sub_txt}, 승진 {metrics.get('promotion_count', 0)}회, 이직 {metrics.get('job_change_count', 0)}회)<br>
-                • <b>고유 식별자:</b> <code>{reporter_obj.get('reporter_id', '')}</code><br>
+                • <b>활동 추적 기간:</b> {eff_first_date} ~ {eff_last_date} ({period_sub_txt}, 승진 {metrics.get('promotion_count', 0)}회, 이직 {eff_job_change_count}회)<br>
+                • <b>역대 소속 언론사 (이직 이력):</b> <b style="color:#6D28D9;">{media_journey_txt}</b><br>
                 • <b>역대 소속 부서 이력:</b> <b style="color:#1E293B;">{dept_journey_txt}</b><br>
-                • <b>주요 출입처 전문분야:</b> <b style="color:#0F172A;">{metrics.get('primary_domain', '일반')}</b>
+                • <b>주요 출입처 전문분야:</b> <b style="color:#0F172A;">{metrics.get('primary_domain', '일반')}</b><br>
+                • <b>고유 식별자:</b> <code>{reporter_obj.get('reporter_id', '')}</code>
             </div>
         </div>
         """)
@@ -1307,7 +1330,7 @@ with tab_search:
             render_html(f"""
             <div class="metric-card">
                 <div class="metric-label">매체 간 이직 횟수</div>
-                <div class="metric-value">{max(metrics.get('job_change_count', 0), max(0, eff_media_count - 1))}회</div>
+                <div class="metric-value">{eff_job_change_count}회</div>
                 <div class="metric-sub">총 {eff_media_count}개 언론사 활동</div>
             </div>
             """)
@@ -1323,7 +1346,6 @@ with tab_search:
             </div>
         </div>
         """)
-        aff_list = metrics.get("affiliation_journey", [])
         if can_auto_merge_activity and (len(act_rows) > len(aff_list) or eff_first_yr < off_first_yr):
             # 작성 기사 기반으로 확인된 과거 매체 이동 로드맵 (시간순)
             act_chrono = sorted(act_rows, key=lambda x: x.get("first_date") or "9999-99-99")
