@@ -3209,11 +3209,26 @@ class OnlineNewsTracker:
         client_secret = client_secret or cls.DEFAULT_NAVER_CLIENT_SECRET
 
         if not full_history:
-            # 실시간 인터랙티브 검색 시 CPU/네트워크 부하 0화:
-            # 단일 네이버 News API JSON 호출 및 멀티쓰레드/웹크롤링 완전 배제
+            # 실시간 인터랙티브 검색: 네이버 API 우선 조회, 키 만료/0건 시 Google News RSS 공식 [인사] 보조 조회
             candidate_articles = cls.search_online_articles(
                 f'"{name}" 인사', max_items=3, client_id=client_id, client_secret=client_secret, full_history=False
             )
+            if not candidate_articles:
+                try:
+                    import urllib.parse
+                    import xml.etree.ElementTree as ET
+                    rss_q = f'"{name}" "[인사]"'
+                    rss_u = f"https://news.google.com/rss/search?q={urllib.parse.quote(rss_q)}&hl=ko&gl=KR&ceid=KR:ko"
+                    rr = requests.get(rss_u, headers=cls.HEADERS, timeout=4, verify=False)
+                    if rr.status_code == 200:
+                        root = ET.fromstring(rr.content)
+                        for it in root.findall(".//item")[:3]:
+                            t_txt = html.unescape((it.findtext("title") or "").strip())
+                            l_txt = (it.findtext("link") or "").strip()
+                            if t_txt and l_txt and is_personnel_article_title(t_txt, url=l_txt):
+                                candidate_articles.append({"title": t_txt, "url": l_txt, "media": "온라인뉴스", "date_text": ""})
+                except Exception:
+                    pass
             if not candidate_articles:
                 return {"found_records": 0, "articles_searched": 0, "message": f"'{name}' 기자의 최신 기사 확인 완료"}
 
@@ -4461,9 +4476,10 @@ class OnlineNewsTracker:
     ) -> List[Dict[str, Any]]:
         """
         공식 [인사] 기사로 외부 배포되지 않는 평기자 시절의 소속 언론사 및 활동 기간을
-        보완 추적하기 위해, Google News RSS에서 해당 기자의 작성 기사 이력을 연도 구간별로
+        보완 추적하기 위해, Google News RSS에서 해당 기자의 작성 기사 이력을 다중 연도 구간으로
         조회하여 언론사별 최초~최근 보도일과 대표 기사 링크를 반환합니다.
         """
+        import urllib.parse
         import xml.etree.ElementTree as ET
         from email.utils import parsedate_to_datetime
 
@@ -4471,14 +4487,82 @@ class OnlineNewsTracker:
         if not name or len(name) < 2:
             return []
 
+        DOMAIN_OR_ALIAS_TO_MEDIA = {
+            "ebn.co.kr": "EBN",
+            "ebn뉴스센터": "EBN",
+            "ebn산업경제": "EBN",
+            "일요서울i": "일요서울",
+            "ilyoseoul.co.kr": "일요서울",
+            "dealsite.co.kr": "딜사이트",
+            "thebell.co.kr": "더벨",
+            "bloter.net": "블로터",
+            "biz.chosun.com": "조선비즈",
+            "chosun.com": "조선일보",
+            "joongang.co.kr": "중앙일보",
+            "donga.com": "동아일보",
+            "hankookilbo.com": "한국일보",
+            "hani.co.kr": "한겨레",
+            "khan.co.kr": "경향신문",
+            "kmib.co.kr": "국민일보",
+            "seoul.co.kr": "서울신문",
+            "segye.com": "세계일보",
+            "munhwa.com": "문화일보",
+            "mk.co.kr": "매일경제",
+            "hankyung.com": "한국경제",
+            "sedaily.com": "서울경제",
+            "heraldcorp.com": "헤럴드경제",
+            "asiae.co.kr": "아시아경제",
+            "fnnews.com": "파이낸셜뉴스",
+            "mt.co.kr": "머니투데이",
+            "edaily.co.kr": "이데일리",
+            "etoday.co.kr": "이투데이",
+            "newspim.com": "뉴스핌",
+            "dailian.co.kr": "데일리안",
+            "yna.co.kr": "연합뉴스",
+            "news1.kr": "뉴스1",
+            "newsis.com": "뉴시스",
+            "dt.co.kr": "디지털타임스",
+            "etnews.com": "전자신문",
+            "econovill.com": "이코노믹리뷰",
+            "bizwatch.co.kr": "비즈워치",
+            "nocutnews.co.kr": "노컷뉴스",
+            "pressian.com": "프레시안",
+            "mediatoday.co.kr": "미디어오늘",
+            "asiatoday.co.kr": "아시아투데이",
+            "busan.com": "부산일보",
+            "kookje.co.kr": "국제신문",
+        }
+
+        def _resolve_source_media(src_raw: str) -> str:
+            s = src_raw.strip()
+            s_low = s.lower().replace("www.", "")
+            if s_low in DOMAIN_OR_ALIAS_TO_MEDIA:
+                return DOMAIN_OR_ALIAS_TO_MEDIA[s_low]
+            for dom_k, med_v in DOMAIN_OR_ALIAS_TO_MEDIA.items():
+                if dom_k in s_low:
+                    return med_v
+            # 접미사 'i', '뉴스센터' 등 정제 후 매체 정규화 시도
+            cleaned = re.sub(r"(?:뉴스센터|온라인|닷컴|i)$", "", s, flags=re.IGNORECASE).strip()
+            for cand in (s, cleaned):
+                if not cand:
+                    continue
+                nm = normalize_media_name(cand)
+                if is_media_organization(nm):
+                    return nm
+                if is_media_organization(cand):
+                    return cand
+            return ""
+
         queries = [
-            f'"{name} 기자"',
-            f'"{name} 기자" after:2024-01-01',
-            f'"{name} 기자" before:2024-01-01',
-            f'"{name} 기자" before:2021-01-01',
+            f'"{name}" 기자',
+            f'"{name}" after:2024-01-01',
+            f'"{name}" before:2024-01-01',
+            f'"{name}" before:2022-01-01',
+            f'"{name}" before:2020-01-01',
+            f'"{name}" before:2018-01-01',
         ]
         if media_hint and media_hint.strip():
-            queries.append(f'"{name} 기자" "{media_hint.strip()}"')
+            queries.append(f'"{name}" "{media_hint.strip()}"')
 
         def _query_rss(q: str) -> List[Tuple[str, str, str, str]]:
             out: List[Tuple[str, str, str, str]] = []
@@ -4514,15 +4598,15 @@ class OnlineNewsTracker:
 
         by_media: Dict[str, List[Tuple[str, str, str]]] = {}
         seen_links: Set[str] = set()
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
             futs = [ex.submit(_query_rss, q) for q in queries]
             for fut in concurrent.futures.as_completed(futs):
                 for src, dt_str, tit, link in fut.result():
                     if link in seen_links:
                         continue
                     seen_links.add(link)
-                    norm_m = normalize_media_name(src)
-                    if not (is_media_organization(norm_m) or is_media_organization(src)):
+                    norm_m = _resolve_source_media(src)
+                    if not norm_m:
                         continue
                     by_media.setdefault(norm_m, []).append((dt_str, tit, link))
 
@@ -4542,6 +4626,7 @@ class OnlineNewsTracker:
                 "sample_url": latest_item[2],
             })
 
+        # 최근 활동 매체가 위로 오도록 정렬 (동률 시 기사 수 많은 순)
         results.sort(key=lambda x: (x["last_date"], x["article_count"]), reverse=True)
         return results
 

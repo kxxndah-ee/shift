@@ -1201,21 +1201,65 @@ with tab_search:
         current_rank = reporter_obj.get("current_rank", "")
         dept_journey_txt = " ➔ ".join(metrics.get("all_departments", [])) if metrics.get("all_departments") else current_dept
 
-        # 2. 프로필 요약 카드
+        # 공식 [인사] 아카이브가 2건 이하이거나 2년 미만인 평기자/신규 인물의 경우 작성 기사 기반 과거 매체 활동을 자동 보완 조회
+        @st.cache_data(ttl=1800, show_spinner=False)
+        def _cached_article_activity(rep_name: str, med_hint: str = ""):
+            return OnlineNewsTracker.fetch_reporter_article_activity(rep_name, media_hint=med_hint)
+
+        act_state_key = f"article_activity_{reporter_obj['name']}_{key_suffix}"
+        off_first_yr = int(metrics.get("first_year", 2026) or 2026)
+        off_last_yr = int(metrics.get("last_year", 2026) or 2026)
+        is_sparse_history = (len(timeline) <= 2) or ((off_last_yr - off_first_yr) < 2)
+
+        if is_sparse_history and act_state_key not in st.session_state:
+            with st.spinner(f"'{reporter_obj['name']} 기자' 과거 작성 기사 기반 매체 활동 이력을 확인 중..."):
+                st.session_state[act_state_key] = _cached_article_activity(reporter_obj["name"], current_media)
+
+        act_rows = st.session_state.get(act_state_key, [])
+        eff_first_date = str(metrics.get("first_date", "") or "")
+        eff_last_date = str(metrics.get("last_date", "") or "")
+        eff_first_yr = off_first_yr
+        eff_last_yr = off_last_yr
+        all_medias_set = {a["media"] for a in metrics.get("affiliation_journey", []) if a.get("media")}
+        if current_media:
+            all_medias_set.add(normalize_media_name(current_media))
+
+        for ar in act_rows:
+            if ar.get("media"):
+                all_medias_set.add(ar["media"])
+            fd = str(ar.get("first_date", "") or "")
+            ld = str(ar.get("last_date", "") or "")
+            if fd and (not eff_first_date or fd < eff_first_date):
+                eff_first_date = fd
+            if ld and (not eff_last_date or ld > eff_last_date):
+                eff_last_date = ld
+            if len(fd) >= 4 and fd[:4].isdigit():
+                eff_first_yr = min(eff_first_yr, int(fd[:4]))
+            if len(ld) >= 4 and ld[:4].isdigit():
+                eff_last_yr = max(eff_last_yr, int(ld[:4]))
+
+        eff_media_count = max(len(all_medias_set), len(metrics.get("affiliation_journey", [])))
+        period_sub_txt = (
+            f"공식 발령 {metrics.get('total_records', len(timeline))}건 · 기사 활동 {len(act_rows)}개 매체 확인"
+            if act_rows
+            else f"총 {metrics.get('total_records', len(timeline))}건 발령 기록"
+        )
+
+        # 2. 프로필 요약 카드 (활동 추적 기간을 이름 앞으로 배치)
         render_html(f"""
         <div class="profile-card">
             <div class="profile-name">
+                <span class="badge badge-career">{eff_first_yr}년 ~ {eff_last_yr}년</span>
                 <span>{reporter_obj['name']}</span>
                 <span class="badge badge-transfer">{current_media}</span>
                 <span class="badge badge-normal">{current_dept}</span>
                 <span class="badge badge-promotion">{current_rank}</span>
-                <span class="badge badge-career">{metrics.get('first_year', 1965)}년 ~ {metrics.get('last_year', 2026)}년</span>
                 {'<span class="badge badge-jobchange">이직 ' + str(metrics.get('job_change_count', 0)) + '회</span>' if metrics.get('job_change_count', 0) > 0 else ''}
             </div>
             <div class="profile-meta">
+                • <b>활동 추적 기간:</b> {eff_first_date} ~ {eff_last_date} ({period_sub_txt}, 승진 {metrics.get('promotion_count', 0)}회, 이직 {metrics.get('job_change_count', 0)}회)<br>
                 • <b>고유 식별자:</b> <code>{reporter_obj.get('reporter_id', '')}</code><br>
                 • <b>역대 소속 부서 이력:</b> <b style="color:#1E293B;">{dept_journey_txt}</b><br>
-                • <b>활동 추적 기간:</b> {metrics.get('first_date')} ~ {metrics.get('last_date')} : 총 {metrics.get('total_records', len(timeline))}건 발령 및 활동 수집, 승진 {metrics.get('promotion_count', 0)}회, 이직 {metrics.get('job_change_count', 0)}회<br>
                 • <b>주요 출입처 전문분야:</b> <b style="color:#0F172A;">{metrics.get('primary_domain', '일반')}</b>
             </div>
         </div>
@@ -1226,9 +1270,9 @@ with tab_search:
         with kcol1:
             render_html(f"""
             <div class="metric-card">
-                <div class="metric-label">발령 추적 기간</div>
-                <div class="metric-value" style="font-size:1.35rem;">{metrics.get('first_year', 1965)} ~ {metrics.get('last_year', 2026)}년</div>
-                <div class="metric-sub">총 {metrics.get('total_records', len(timeline))}건 발령 기록</div>
+                <div class="metric-label">활동 추적 기간</div>
+                <div class="metric-value" style="font-size:1.35rem;">{eff_first_yr} ~ {eff_last_yr}년</div>
+                <div class="metric-sub">{period_sub_txt}</div>
             </div>
             """)
         with kcol2:
@@ -1251,8 +1295,8 @@ with tab_search:
             render_html(f"""
             <div class="metric-card">
                 <div class="metric-label">매체 간 이직 횟수</div>
-                <div class="metric-value">{metrics.get('job_change_count', 0)}회</div>
-                <div class="metric-sub">총 {len(metrics.get('affiliation_journey', []))}개 언론사 활동</div>
+                <div class="metric-value">{max(metrics.get('job_change_count', 0), max(0, eff_media_count - 1))}회</div>
+                <div class="metric-sub">총 {eff_media_count}개 언론사 활동</div>
             </div>
             """)
 
@@ -1268,7 +1312,28 @@ with tab_search:
         </div>
         """)
         aff_list = metrics.get("affiliation_journey", [])
-        if aff_list:
+        if act_rows and (len(act_rows) > len(aff_list) or eff_first_yr < off_first_yr):
+            # 작성 기사 기반으로 확인된 과거 매체 이동 로드맵 (시간순)
+            act_chrono = sorted(act_rows, key=lambda x: x.get("first_date") or "9999-99-99")
+            roadmap_html = '<div class="roadmap-container">'
+            for idx, ar in enumerate(act_chrono):
+                sy = ar["first_date"][:4] if ar.get("first_date") else "?"
+                ey = ar["last_date"][:4] if ar.get("last_date") else "?"
+                yr_txt = f"{sy}년 ~ {ey}년" if sy != ey else f"{sy}년"
+                is_cur = normalize_media_name(ar["media"]) == normalize_media_name(current_media)
+                sub_lbl = f"{current_dept} {current_rank} · 기사 {ar['article_count']}건" if is_cur else f"기사 활동 확인 ({ar['article_count']}건)"
+                roadmap_html += f"""
+                <div class="roadmap-node">
+                    <div class="roadmap-media">{ar['media']}</div>
+                    <div class="roadmap-period">{yr_txt} : {sub_lbl}</div>
+                </div>
+                """
+                if idx < len(act_chrono) - 1:
+                    roadmap_html += '<div class="roadmap-arrow">➔</div>'
+            roadmap_html += '</div>'
+            render_html(roadmap_html)
+            st.caption("공식 [인사] 미공시 평기자 기간의 소속 변동을 실제 작성 기사 출고 이력으로 자동 보완한 매체 이동 경로입니다.")
+        elif aff_list:
             roadmap_html = '<div class="roadmap-container">'
             for idx, aff in enumerate(aff_list):
                 roadmap_html += f"""
@@ -1450,24 +1515,21 @@ with tab_search:
         """)
         st.caption("공식 [인사] 기사로 외부 배포되지 않는 평기자 시절의 소속 언론사 및 활동 연도를 실제 작성 기사 기록으로 보완 조회합니다.")
 
-        act_state_key = f"article_activity_{reporter_obj['name']}_{key_suffix}"
-        if st.button(f"'{reporter_obj['name']}' 작성 기사 기반 과거 매체 활동 조회", key=f"btn_art_act_{key_suffix}"):
-            with st.spinner(f"'{reporter_obj['name']} 기자' 작성 기사 기반 언론사 활동 기간을 조회 중..."):
-                st.session_state[act_state_key] = OnlineNewsTracker.fetch_reporter_article_activity(
-                    reporter_name=reporter_obj["name"],
-                    media_hint=current_media,
-                )
+        if not is_sparse_history:
+            if st.button(f"'{reporter_obj['name']}' 작성 기사 기반 과거 매체 활동 조회", key=f"btn_art_act_{key_suffix}"):
+                with st.spinner(f"'{reporter_obj['name']} 기자' 작성 기사 기반 언론사 활동 기간을 조회 중..."):
+                    st.session_state[act_state_key] = _cached_article_activity(reporter_obj["name"], current_media)
 
         if act_state_key in st.session_state:
-            act_rows = st.session_state[act_state_key]
-            if act_rows:
+            act_rows_disp = st.session_state[act_state_key]
+            if act_rows_disp:
                 df_act = pd.DataFrame([{
                     "활동 언론사": r["media"],
                     "최초 확인 기사일": r["first_date"] or "-",
                     "최근 확인 기사일": r["last_date"] or "-",
                     "확인 기사 수": f"{r['article_count']}건",
                     "대표 기사": r["sample_url"],
-                } for r in act_rows])
+                } for r in act_rows_disp])
                 st.dataframe(
                     df_act,
                     column_config={
@@ -1585,12 +1647,12 @@ with tab_search:
                     reporter_timelines[r["reporter_id"]] = tl
 
                 df_all_matched = pd.DataFrame([{
+                    "활동 추적 기간": f"{str(r.get('first_seen', ''))[:7]} ~ {str(r.get('last_seen', ''))[:7]}" if r.get('first_seen') else "",
                     "성명": r.get("name", ""),
                     "현재/최근 소속": normalize_media_name(r.get("current_media", "")),
                     "현재 부서": r.get("current_dept", ""),
                     "직급": r.get("current_rank", ""),
                     "역대 소속 부서 (타부서 이력)": format_dept_journey_str(reporter_timelines.get(r.get("reporter_id"), [])),
-                    "활동 추적 기간": f"{str(r.get('first_seen', ''))[:7]} ~ {str(r.get('last_seen', ''))[:7]}" if r.get('first_seen') else "",
                     "발령 기록": f"{len(reporter_timelines.get(r.get('reporter_id'), []))}건",
                     "식별자": r.get("reporter_id", "")
                 } for r in matched_reporters])
@@ -1820,12 +1882,12 @@ with tab_search:
                         for r in other_reps
                     }
                     df_other = pd.DataFrame([{
+                        "활동 추적 기간": f"{str(r.get('first_seen', ''))[:7]} ~ {str(r.get('last_seen', ''))[:7]}" if r.get('first_seen') else "",
                         "성명": r.get("name", ""),
                         "소속 언론사": normalize_media_name(r.get("current_media", "")),
                         "현재 부서": r.get("current_dept", ""),
                         "직급": r.get("current_rank", ""),
                         "역대 소속 부서 (타부서 이력)": format_dept_journey_str(other_timelines.get(r.get("reporter_id"), [])),
-                        "활동 추적 기간": f"{str(r.get('first_seen', ''))[:7]} ~ {str(r.get('last_seen', ''))[:7]}" if r.get('first_seen') else "",
                         "발령 기록": f"{len(other_timelines.get(r.get('reporter_id'), []))}건"
                     } for r in other_reps])
                     st.dataframe(df_other, use_container_width=True, hide_index=True)
@@ -1856,38 +1918,53 @@ with tab_search:
                 render_search_completion_indicator(total_records=0, total_reporters=0, query_desc=active_name)
                 st.info(f"공식 [인사] 기사 아카이브에서 '{active_name}' 기자의 발령 기록을 찾지 못했습니다. (평기자 전보는 외부 [인사] 기사로 배포되지 않는 경우가 많습니다.)")
                 zero_act_key = f"zero_article_activity_{clean_active}"
-                if st.button(f"'{clean_active}' 작성 기사 기반 소속 언론사·활동 기간 조회", key=f"btn_zero_act_{clean_active}"):
-                    with st.spinner(f"'{clean_active} 기자' 작성 기사 기반으로 소속 매체 및 활동 기간을 조회 중..."):
+                if zero_act_key not in st.session_state:
+                    with st.spinner(f"'{clean_active} 기자' 작성 기사 기반으로 소속 매체 및 활동 기간을 자동 조회 중..."):
                         st.session_state[zero_act_key] = OnlineNewsTracker.fetch_reporter_article_activity(clean_active)
-                if zero_act_key in st.session_state:
-                    z_rows = st.session_state[zero_act_key]
-                    if z_rows:
-                        df_z = pd.DataFrame([{
-                            "활동 언론사": r["media"],
-                            "최초 확인 기사일": r["first_date"] or "-",
-                            "최근 확인 기사일": r["last_date"] or "-",
-                            "확인 기사 수": f"{r['article_count']}건",
-                            "대표 기사": r["sample_url"],
-                        } for r in z_rows])
-                        st.dataframe(
-                            df_z,
-                            column_config={
-                                "활동 언론사": st.column_config.TextColumn("활동 언론사", alignment="center"),
-                                "최초 확인 기사일": st.column_config.TextColumn("최초 확인 기사일", alignment="center"),
-                                "최근 확인 기사일": st.column_config.TextColumn("최근 확인 기사일", alignment="center"),
-                                "확인 기사 수": st.column_config.TextColumn("확인 기사 수", alignment="center"),
-                                "대표 기사": st.column_config.LinkColumn(
-                                    "대표 기사",
-                                    alignment="center",
-                                    validate=r"^https?://.*",
-                                    display_text="기사 원문 열기",
-                                ),
-                            },
-                            use_container_width=True,
-                            hide_index=True,
-                        )
-                    else:
-                        st.info(f"'{clean_active} 기자'로 확인된 작성 기사 이력이 없습니다.")
+                z_rows = st.session_state.get(zero_act_key, [])
+                if z_rows:
+                    z_chrono = sorted(z_rows, key=lambda x: x.get("first_date") or "9999-99-99")
+                    z_rm = '<div class="roadmap-container">'
+                    for idx, ar in enumerate(z_chrono):
+                        sy = ar["first_date"][:4] if ar.get("first_date") else "?"
+                        ey = ar["last_date"][:4] if ar.get("last_date") else "?"
+                        yr_txt = f"{sy}년 ~ {ey}년" if sy != ey else f"{sy}년"
+                        z_rm += f"""
+                        <div class="roadmap-node">
+                            <div class="roadmap-media">{ar['media']}</div>
+                            <div class="roadmap-period">{yr_txt} : 기사 활동 확인 ({ar['article_count']}건)</div>
+                        </div>
+                        """
+                        if idx < len(z_chrono) - 1:
+                            z_rm += '<div class="roadmap-arrow">➔</div>'
+                    z_rm += '</div>'
+                    render_html(z_rm)
+                    df_z = pd.DataFrame([{
+                        "활동 추적 기간": f"{r['first_date']} ~ {r['last_date']}" if r.get("first_date") else "-",
+                        "성명": clean_active,
+                        "활동 언론사": r["media"],
+                        "확인 기사 수": f"{r['article_count']}건",
+                        "대표 기사": r["sample_url"],
+                    } for r in z_rows])
+                    st.dataframe(
+                        df_z,
+                        column_config={
+                            "활동 추적 기간": st.column_config.TextColumn("활동 추적 기간", alignment="center"),
+                            "성명": st.column_config.TextColumn("성명", alignment="center"),
+                            "활동 언론사": st.column_config.TextColumn("활동 언론사", alignment="center"),
+                            "확인 기사 수": st.column_config.TextColumn("확인 기사 수", alignment="center"),
+                            "대표 기사": st.column_config.LinkColumn(
+                                "대표 기사",
+                                alignment="center",
+                                validate=r"^https?://.*",
+                                display_text="기사 원문 열기",
+                            ),
+                        },
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+                else:
+                    st.info(f"'{clean_active} 기자'로 확인된 작성 기사 이력이 없습니다.")
 
     # 매체·부서 검색 또는 기자 이름 미입력 상태의 매체 검색 처리
     elif (search_mode == "매체·부서 검색" and (st.session_state.get("filter_media_val") or st.session_state.get("filter_dept_val") or st.session_state.get("filter_rank_val"))) or is_composite_search:
@@ -2127,12 +2204,12 @@ with tab_search:
                 }
 
                 df_dept_reps = pd.DataFrame([{
+                    "활동 추적 기간": f"{str(r.get('first_seen', ''))[:7]} ~ {str(r.get('last_seen', ''))[:7]}" if r.get('first_seen') else "",
                     "성명": r.get("name", ""),
                     "소속 언론사": normalize_media_name(r.get("current_media", "")),
                     "현재 부서": r.get("current_dept", ""),
                     "직급": r.get("current_rank", ""),
                     "역대 소속 부서 (타부서 이력)": format_dept_journey_str(dept_timelines.get(r.get("reporter_id"), [])),
-                    "활동 추적 기간": f"{str(r.get('first_seen', ''))[:7]} ~ {str(r.get('last_seen', ''))[:7]}" if r.get('first_seen') else "",
                     "발령 기록": f"{len(dept_timelines.get(r.get('reporter_id'), []))}건"
                 } for r in filtered_reporters])
                 st.dataframe(df_dept_reps, use_container_width=True, hide_index=True)
