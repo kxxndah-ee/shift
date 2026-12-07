@@ -1162,7 +1162,7 @@ with tab_search:
         rep_jc = [jc for jc in all_jc if jc.get("reporter_id") == reporter_obj.get("reporter_id") or jc.get("name") == reporter_obj.get("name")]
 
         excel_bytes = generate_career_excel(reporter_obj, timeline, rep_jc)
-        df_timeline = pd.DataFrame(timeline)
+        df_timeline = pd.DataFrame(timeline).drop(columns=["email"], errors="ignore")
         csv_bytes = df_timeline.to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig")
 
         # 1. 상단 프로필 헤더 및 다운로드 액션 바
@@ -1174,7 +1174,6 @@ with tab_search:
                 <div class="topic-title-wrapper">
                     <span class="topic-accent-bar" style="background-color: #4F46E5;"></span>
                     <span class="topic-section-title">{reporter_obj['name']} 프로필</span>
-                    <span class="badge badge-career" style="font-size: 0.8rem; font-weight: 700; margin-left: 6px;">총 {metrics.get('career_years', 1)}년차</span>
                 </div>
             </div>
             """)
@@ -1200,7 +1199,6 @@ with tab_search:
         current_media = reporter_obj.get("current_media", "")
         current_dept = reporter_obj.get("current_dept", "")
         current_rank = reporter_obj.get("current_rank", "")
-        email = reporter_obj.get("email", "")
         dept_journey_txt = " ➔ ".join(metrics.get("all_departments", [])) if metrics.get("all_departments") else current_dept
 
         # 2. 프로필 요약 카드
@@ -1211,12 +1209,11 @@ with tab_search:
                 <span class="badge badge-transfer">{current_media}</span>
                 <span class="badge badge-normal">{current_dept}</span>
                 <span class="badge badge-promotion">{current_rank}</span>
-                <span class="badge badge-career">총 {metrics.get('career_years', 1)}년차 : {metrics.get('first_year', 1965)}년 ~ {metrics.get('last_year', 2026)}년</span>
+                <span class="badge badge-career">{metrics.get('first_year', 1965)}년 ~ {metrics.get('last_year', 2026)}년</span>
                 {'<span class="badge badge-jobchange">이직 ' + str(metrics.get('job_change_count', 0)) + '회</span>' if metrics.get('job_change_count', 0) > 0 else ''}
             </div>
             <div class="profile-meta">
                 • <b>고유 식별자:</b> <code>{reporter_obj.get('reporter_id', '')}</code><br>
-                • <b>바이라인 이메일:</b> {f'<a href="mailto:{email}">{email}</a>' if email else '<span style="color:#94A3B8;">미등록</span>'}<br>
                 • <b>역대 소속 부서 이력:</b> <b style="color:#1E293B;">{dept_journey_txt}</b><br>
                 • <b>활동 추적 기간:</b> {metrics.get('first_date')} ~ {metrics.get('last_date')} : 총 {metrics.get('total_records', len(timeline))}건 발령 및 활동 수집, 승진 {metrics.get('promotion_count', 0)}회, 이직 {metrics.get('job_change_count', 0)}회<br>
                 • <b>주요 출입처 전문분야:</b> <b style="color:#0F172A;">{metrics.get('primary_domain', '일반')}</b>
@@ -1229,9 +1226,9 @@ with tab_search:
         with kcol1:
             render_html(f"""
             <div class="metric-card">
-                <div class="metric-label">총 경력 연차</div>
-                <div class="metric-value">{metrics.get('career_years', 1)}년차</div>
-                <div class="metric-sub">{metrics.get('first_year', 1965)}년 ~ {metrics.get('last_year', 2026)}년</div>
+                <div class="metric-label">발령 추적 기간</div>
+                <div class="metric-value" style="font-size:1.35rem;">{metrics.get('first_year', 1965)} ~ {metrics.get('last_year', 2026)}년</div>
+                <div class="metric-sub">총 {metrics.get('total_records', len(timeline))}건 발령 기록</div>
             </div>
             """)
         with kcol2:
