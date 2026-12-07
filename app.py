@@ -1206,7 +1206,7 @@ with tab_search:
         def _cached_article_activity(rep_name: str, med_hint: str = ""):
             return OnlineNewsTracker.fetch_reporter_article_activity(rep_name, media_hint=med_hint)
 
-        act_state_key = f"article_activity_{reporter_obj['name']}_{key_suffix}"
+        act_state_key = f"article_activity_{reporter_obj.get('reporter_id', '')}_{reporter_obj['name']}_{key_suffix}"
         off_first_yr = int(metrics.get("first_year", 2026) or 2026)
         off_last_yr = int(metrics.get("last_year", 2026) or 2026)
         is_sparse_history = (len(timeline) <= 2) or ((off_last_yr - off_first_yr) < 2)
@@ -1215,33 +1215,45 @@ with tab_search:
             with st.spinner(f"'{reporter_obj['name']} 기자' 과거 작성 기사 기반 매체 활동 이력을 확인 중..."):
                 st.session_state[act_state_key] = _cached_article_activity(reporter_obj["name"], current_media)
 
-        act_rows = st.session_state.get(act_state_key, [])
+        raw_act_rows = st.session_state.get(act_state_key, [])
+        norm_cur_med = normalize_media_name(current_media) if current_media else ""
+        # 동명이인/유명인 오탐 방지: 6개 이상 매체에서 동시에 등장하면 현재 소속 매체 기사만 안전 필터링
+        is_homonym_noisy = len(raw_act_rows) >= 6
+        if is_homonym_noisy and norm_cur_med:
+            act_rows = [ar for ar in raw_act_rows if normalize_media_name(ar.get("media", "")) == norm_cur_med]
+        else:
+            act_rows = [ar for ar in raw_act_rows if ar.get("article_count", 0) >= 2 or normalize_media_name(ar.get("media", "")) == norm_cur_med]
+
+        has_current_media_match = (not norm_cur_med) or any(normalize_media_name(ar.get("media", "")) == norm_cur_med for ar in act_rows)
+        can_auto_merge_activity = bool(act_rows) and (not is_homonym_noisy) and has_current_media_match and (len(act_rows) <= 5)
+
         eff_first_date = str(metrics.get("first_date", "") or "")
         eff_last_date = str(metrics.get("last_date", "") or "")
         eff_first_yr = off_first_yr
         eff_last_yr = off_last_yr
         all_medias_set = {a["media"] for a in metrics.get("affiliation_journey", []) if a.get("media")}
         if current_media:
-            all_medias_set.add(normalize_media_name(current_media))
+            all_medias_set.add(norm_cur_med)
 
-        for ar in act_rows:
-            if ar.get("media"):
-                all_medias_set.add(ar["media"])
-            fd = str(ar.get("first_date", "") or "")
-            ld = str(ar.get("last_date", "") or "")
-            if fd and (not eff_first_date or fd < eff_first_date):
-                eff_first_date = fd
-            if ld and (not eff_last_date or ld > eff_last_date):
-                eff_last_date = ld
-            if len(fd) >= 4 and fd[:4].isdigit():
-                eff_first_yr = min(eff_first_yr, int(fd[:4]))
-            if len(ld) >= 4 and ld[:4].isdigit():
-                eff_last_yr = max(eff_last_yr, int(ld[:4]))
+        if can_auto_merge_activity:
+            for ar in act_rows:
+                if ar.get("media"):
+                    all_medias_set.add(ar["media"])
+                fd = str(ar.get("first_date", "") or "")
+                ld = str(ar.get("last_date", "") or "")
+                if fd and (not eff_first_date or fd < eff_first_date):
+                    eff_first_date = fd
+                if ld and (not eff_last_date or ld > eff_last_date):
+                    eff_last_date = ld
+                if len(fd) >= 4 and fd[:4].isdigit():
+                    eff_first_yr = min(eff_first_yr, int(fd[:4]))
+                if len(ld) >= 4 and ld[:4].isdigit():
+                    eff_last_yr = max(eff_last_yr, int(ld[:4]))
 
         eff_media_count = max(len(all_medias_set), len(metrics.get("affiliation_journey", [])))
         period_sub_txt = (
             f"공식 발령 {metrics.get('total_records', len(timeline))}건 · 기사 활동 {len(act_rows)}개 매체 확인"
-            if act_rows
+            if can_auto_merge_activity
             else f"총 {metrics.get('total_records', len(timeline))}건 발령 기록"
         )
 
@@ -1312,7 +1324,7 @@ with tab_search:
         </div>
         """)
         aff_list = metrics.get("affiliation_journey", [])
-        if act_rows and (len(act_rows) > len(aff_list) or eff_first_yr < off_first_yr):
+        if can_auto_merge_activity and (len(act_rows) > len(aff_list) or eff_first_yr < off_first_yr):
             # 작성 기사 기반으로 확인된 과거 매체 이동 로드맵 (시간순)
             act_chrono = sorted(act_rows, key=lambda x: x.get("first_date") or "9999-99-99")
             roadmap_html = '<div class="roadmap-container">'
@@ -1521,7 +1533,9 @@ with tab_search:
                     st.session_state[act_state_key] = _cached_article_activity(reporter_obj["name"], current_media)
 
         if act_state_key in st.session_state:
-            act_rows_disp = st.session_state[act_state_key]
+            act_rows_disp = act_rows
+            if is_homonym_noisy:
+                st.caption("동명이인 기사가 다수 검색되어 현재 소속 언론사 기사 위주로 안전 필터링하여 표시합니다.")
             if act_rows_disp:
                 df_act = pd.DataFrame([{
                     "활동 언론사": r["media"],

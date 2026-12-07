@@ -367,7 +367,17 @@ def normalize_media_name(raw_name: str) -> str:
     # 방송/케이블/자회사 계열사 분리 우선 처리 (신문사와 자회사/방송사 혼동 방지)
     if "한국경제tv" in n_compact or "한경tv" in n_compact or "한국경제방송" in n_compact: return "한국경제TV"
     if "매일경제tv" in n_compact or "매경tv" in n_compact: return "매일경제TV"
-    if "mbn" in n_compact: return "MBN"
+    if "mbn" in n_compact or "매일방송" in n_compact: return "MBN"
+    if n_compact in ("문화방송", "mbc문화방송"): return "MBC"
+    if "sbs및sbs계열" in n_compact: return "SBS"
+    if "sbsa&t" in n_compact: return "SBS A&T"
+    if "sbs미디어홀딩스" in n_compact: return "SBS 미디어홀딩스"
+    if "mbc충북" in n_compact: return "MBC충북"
+    if "kbc광주방송" in n_compact: return "KBC광주방송"
+    if "dealsite" in n_compact or "딜사이트" in n_compact: return "딜사이트"
+    if "일요서울" in n_compact: return "일요서울"
+    if n_compact in ("ebn", "ebn뉴스센터", "ebn산업경제"): return "EBN"
+    if "조이뉴스24" in n_compact: return "조이뉴스24"
     if "머니투데이방송" in n_compact or "mtn" in n_compact or "머니투데이tv" in n_compact: return "머니투데이방송"
     if "연합뉴스tv" in n_compact: return "연합뉴스TV"
     if "tv조선" in n_compact: return "TV조선"
@@ -618,7 +628,7 @@ KNOWN_MEDIA_NAMES: set = {
     "한국대학신문", "교수신문", "대학저널",
     # 4. 인터넷 종합지 및 주간지 / 시사지
     "데일리안", "오마이뉴스", "오마이뉴스사", "폴리뉴스", "뷰스앤뉴스", "프라임경제", "제주의소리", "디트뉴스24",
-    "일요신문", "주간조선", "주간동아", "한겨레21", "주간경향", "시사주간", "미래한국",
+    "일요신문", "일요서울", "주간조선", "주간동아", "한겨레21", "주간경향", "시사주간", "미래한국",
     # 5. 스포츠 및 연예 전문지
     "OSEN", "osen", "마이데일리", "스타뉴스", "엑스포츠뉴스", "스포티비뉴스", "뉴스엔", "TV리포트",
     # 6. 종교 / 특수 방송 및 신문
@@ -4555,11 +4565,11 @@ class OnlineNewsTracker:
 
         queries = [
             f'"{name}" 기자',
-            f'"{name}" after:2024-01-01',
-            f'"{name}" before:2024-01-01',
-            f'"{name}" before:2022-01-01',
-            f'"{name}" before:2020-01-01',
-            f'"{name}" before:2018-01-01',
+            f'"{name}" 기자 after:2024-01-01',
+            f'"{name}" 기자 before:2024-01-01',
+            f'"{name}" 기자 before:2022-01-01',
+            f'"{name}" 기자 before:2020-01-01',
+            f'"{name}" 기자 before:2018-01-01',
         ]
         if media_hint and media_hint.strip():
             queries.append(f'"{name}" "{media_hint.strip()}"')
