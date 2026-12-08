@@ -1975,8 +1975,8 @@ class PersonnelTrackerEngine:
                         score += 5.0
 
                     is_group_transfer = are_group_affiliates(last_media, rec_media)
-                    # 동일 그룹/계열사 내에서 30일 이내 발생한 발령은 중복 보도 또는 내부 전보이므로 이직(Job Change) 리스트에는 등록하지 않음
-                    is_real_job_change = not (is_group_transfer and days_diff <= 30)
+                    # 동일 일자(days_diff <= 0) 중복 보도 및 동일 그룹/계열사 30일 이내 내부 전보는 이직 리스트에서 배제
+                    is_real_job_change = (days_diff > 0) and not (is_group_transfer and days_diff <= 30)
                     is_job_change = is_real_job_change
                     candidate_change_meta = {
                         "name": name,
