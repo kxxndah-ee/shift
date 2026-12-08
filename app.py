@@ -318,7 +318,7 @@ st.markdown("""
         box-shadow: 0 2px 6px rgba(0,0,0,0.03);
     }
 
-    /* 커스텀 중앙 정렬 데이터 테이블 (헤더 및 모든 셀 완벽 가운데 정렬) */
+    /* 커스텀 중앙 정렬 데이터 테이블 (헤더 및 모든 셀 완벽 가운데 정렬 + 세로 구분선 끝까지 연속) */
     .centered-table-wrap {
         width: 100%;
         border: 1px solid #E2E8F0;
@@ -326,47 +326,61 @@ st.markdown("""
         background: #FFFFFF;
         overflow-x: auto;
         overflow-y: auto;
+        padding: 0 !important;
         margin-bottom: 14px;
         box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
     }
-    .centered-table {
-        width: 100%;
-        border-collapse: collapse;
+    .centered-table-wrap table.centered-table {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        border-spacing: 0 !important;
+        margin: 0 !important;
+        border: none !important;
         font-size: 0.86rem;
         color: #1E293B;
     }
-    .centered-table thead th {
+    .centered-table-wrap table.centered-table thead th {
         position: sticky;
         top: 0;
         z-index: 1;
-        background-color: #F8FAFC;
-        color: #475569;
-        font-weight: 700;
+        background-color: #F8FAFC !important;
+        color: #475569 !important;
+        font-weight: 700 !important;
         text-align: center !important;
         vertical-align: middle !important;
-        padding: 10px 14px;
-        border-bottom: 1px solid #E2E8F0;
+        padding: 10px 14px !important;
+        border-top: none !important;
+        border-left: none !important;
+        border-right: 1px solid #E2E8F0 !important;
+        border-bottom: 1px solid #E2E8F0 !important;
         white-space: nowrap;
     }
-    .centered-table tbody td {
+    .centered-table-wrap table.centered-table tbody td {
         text-align: center !important;
         vertical-align: middle !important;
-        padding: 9px 14px;
-        border-bottom: 1px solid #F1F5F9;
+        padding: 9px 14px !important;
+        border-top: none !important;
+        border-left: none !important;
+        border-right: 1px solid #E2E8F0 !important;
+        border-bottom: 1px solid #F1F5F9 !important;
         white-space: nowrap;
     }
-    .centered-table tbody tr:last-child td {
-        border-bottom: none;
+    .centered-table-wrap table.centered-table thead th:last-child,
+    .centered-table-wrap table.centered-table tbody td:last-child {
+        border-right: none !important;
     }
-    .centered-table tbody tr:hover td {
+    .centered-table-wrap table.centered-table tbody tr:last-child td {
+        border-bottom: none !important;
+    }
+    .centered-table-wrap table.centered-table tbody tr:hover td {
         background-color: #F8FAFC;
     }
-    .centered-table a {
+    .centered-table-wrap table.centered-table a {
         color: #2563EB;
         text-decoration: none;
         font-weight: 600;
     }
-    .centered-table a:hover {
+    .centered-table-wrap table.centered-table a:hover {
         text-decoration: underline;
     }
 
@@ -623,7 +637,8 @@ def render_centered_table(
                 else:
                     cells.append("<td></td>")
             else:
-                cells.append(f"<td>{html.escape(val_str)}</td>")
+                val_disp = val_str.replace(" -> ", " → ").replace("->", "→")
+                cells.append(f"<td>{html.escape(val_disp)}</td>")
         rows_html_parts.append(f"<tr>{''.join(cells)}</tr>")
 
     table_html = (
@@ -1292,17 +1307,32 @@ with tab_search:
             except Exception:
                 return 0
 
+        # 공식 DB와 기사 활동을 합친 전체 시간축에서 직전 매체를 정확히 판별 (예: 노컷뉴스 -> 이코노믹데일리 -> 블로터)
+        all_dated_media: List[Tuple[str, str]] = []
+        for t in combined:
+            dt_t = str(t.get("pub_date", "") or "")[:10]
+            med_t = normalize_media_name(t.get("media", ""))
+            if dt_t and med_t:
+                all_dated_media.append((dt_t, med_t))
+        for ar_it in act_chrono:
+            dt_a = str(ar_it.get("first_date", "") or "")[:10]
+            med_a = normalize_media_name(ar_it.get("media", ""))
+            if dt_a and med_a:
+                all_dated_media.append((dt_a, med_a))
+        all_dated_media.sort(key=lambda x: x[0])
+
         for idx, ar in enumerate(act_chrono):
             ar_media = ar["media"]
             ar_norm = normalize_media_name(ar_media)
             fd = str(ar.get("first_date", ""))[:10]
             ld = str(ar.get("last_date", "") or fd)[:10]
             cnt = int(ar.get("article_count", 0) or 0)
+            prev_candidates = [m for dt_m, m in all_dated_media if dt_m < fd and m != ar_norm]
+            prev_media = prev_candidates[-1] if prev_candidates else ""
             prev_ar = act_chrono[idx - 1] if idx > 0 else None
-            prev_media = prev_ar["media"] if prev_ar else ""
             is_transition = bool(prev_media and normalize_media_name(prev_media) != ar_norm)
 
-            action_lbl = f"이직: {prev_media} -> {ar_media}" if is_transition else "기사 활동 확인"
+            action_lbl = f"이직: {prev_media} → {ar_media}" if is_transition else "기사 활동 확인"
             raw_lbl = (
                 f"작성 기사 기반 이직·활동 확인 ({ar_media}, {fd} ~ {ld}, {cnt}건)"
                 if is_transition
@@ -1347,7 +1377,7 @@ with tab_search:
                     "to_date": fd,
                     "days_gap": max(0, _days_diff(prev_ld, fd)),
                     "confidence_score": 0.90,
-                    "detected_reason": f"작성 기사 기반 매체 이동 확인 ({prev_media} {prev_ar.get('article_count', 0)}건 -> {ar_media} {cnt}건)",
+                    "detected_reason": f"작성 기사 기반 매체 이동 확인 ({prev_media} {prev_ar.get('article_count', 0)}건 → {ar_media} {cnt}건)",
                 })
 
         combined_sorted = sorted(
@@ -1552,22 +1582,34 @@ with tab_search:
         else:
             period_sub_txt = f"총 {metrics.get('total_records', len(combined_timeline))}건 발령·활동 기록"
 
-        # 프로필 카드 내 역대 소속 언론사(이직 경로) 요약 문자열 생성
-        if can_auto_merge_activity and (len(act_rows) > len(aff_list) or eff_first_yr < off_first_yr):
-            _act_chrono_summary = sorted(act_rows, key=lambda x: x.get("first_date") or "9999-99-99")
-            _m_nodes = []
-            for ar in _act_chrono_summary:
-                sy = ar["first_date"][:4] if ar.get("first_date") else "?"
-                ey = ar["last_date"][:4] if ar.get("last_date") else "?"
-                if normalize_media_name(ar["media"]) == norm_cur_med and str(eff_last_yr) > ey:
-                    ey = str(eff_last_yr)
-                yr_span = f"{sy}~{ey}" if sy != ey else sy
-                _m_nodes.append(f"{ar['media']}({yr_span})")
-            media_journey_txt = " ➔ ".join(_m_nodes)
-        elif aff_list:
-            media_journey_txt = " ➔ ".join(
+        # 공식 DB + 작성 기사 활동이 모두 병합된 aff_list를 단일 기준(Single Source of Truth)으로 사용
+        # (과거 분기에서 act_rows만 출력해 DB 공식 매체 예: 이코노믹데일리가 누락되던 버그 수정)
+        act_by_media: Dict[str, Dict[str, Any]] = {}
+        if can_auto_merge_activity:
+            for ar in act_rows:
+                nm_key = normalize_media_name(ar.get("media", ""))
+                if nm_key:
+                    act_by_media[nm_key] = ar
+
+        enriched_aff_list: List[Dict[str, Any]] = []
+        for aff in aff_list:
+            aff_copy = dict(aff)
+            m_key = normalize_media_name(aff_copy.get("media", ""))
+            ar_match = act_by_media.get(m_key)
+            if ar_match:
+                if ar_match.get("first_date") and str(ar_match["first_date"])[:4].isdigit():
+                    aff_copy["start_year"] = min(int(aff_copy["start_year"]), int(str(ar_match["first_date"])[:4]))
+                if ar_match.get("last_date") and str(ar_match["last_date"])[:4].isdigit():
+                    aff_copy["end_year"] = max(int(aff_copy["end_year"]), int(str(ar_match["last_date"])[:4]))
+                aff_copy["article_count"] = int(ar_match.get("article_count", 0) or 0)
+            if m_key == norm_cur_med and eff_last_yr > int(aff_copy.get("end_year", 0) or 0):
+                aff_copy["end_year"] = eff_last_yr
+            enriched_aff_list.append(aff_copy)
+
+        if enriched_aff_list:
+            media_journey_txt = " → ".join(
                 f"{a['media']}({a['start_year']}~{a['end_year']})" if a.get("start_year") != a.get("end_year") else f"{a['media']}({a.get('start_year', '')})"
-                for a in aff_list
+                for a in enriched_aff_list
             )
         else:
             media_journey_txt = current_media or "미상"
@@ -1639,41 +1681,29 @@ with tab_search:
             </div>
         </div>
         """)
-        if can_auto_merge_activity and (len(act_rows) > len(aff_list) or eff_first_yr < off_first_yr):
-            # 작성 기사 기반으로 확인된 과거 매체 이동 로드맵 (시간순)
-            act_chrono = sorted(act_rows, key=lambda x: x.get("first_date") or "9999-99-99")
+        if enriched_aff_list:
             roadmap_html = '<div class="roadmap-container">'
-            for idx, ar in enumerate(act_chrono):
-                sy = ar["first_date"][:4] if ar.get("first_date") else "?"
-                ey = ar["last_date"][:4] if ar.get("last_date") else "?"
-                yr_txt = f"{sy}년 ~ {ey}년" if sy != ey else f"{sy}년"
-                is_cur = normalize_media_name(ar["media"]) == normalize_media_name(current_media)
-                sub_lbl = f"{current_dept} {current_rank} · 기사 {ar['article_count']}건" if is_cur else f"기사 활동 확인 ({ar['article_count']}건)"
-                roadmap_html += f"""
-                <div class="roadmap-node">
-                    <div class="roadmap-media">{ar['media']}</div>
-                    <div class="roadmap-period">{yr_txt} : {sub_lbl}</div>
-                </div>
-                """
-                if idx < len(act_chrono) - 1:
-                    roadmap_html += '<div class="roadmap-arrow">➔</div>'
-            roadmap_html += '</div>'
-            render_html(roadmap_html)
-            st.caption("공식 [인사] 미공시 평기자 기간의 소속 변동을 실제 작성 기사 출고 이력으로 자동 보완한 매체 이동 경로입니다.")
-        elif aff_list:
-            roadmap_html = '<div class="roadmap-container">'
-            for idx, aff in enumerate(aff_list):
+            for idx, aff in enumerate(enriched_aff_list):
                 aff_yr_txt = f"{aff['start_year']}년 ~ {aff['end_year']}년" if aff.get("start_year") != aff.get("end_year") else f"{aff['start_year']}년"
+                art_cnt = aff.get("article_count", 0)
+                if aff.get("last_dept") == "취재/보도" and art_cnt:
+                    sub_lbl = f"기사 활동 확인 ({art_cnt}건)"
+                elif art_cnt:
+                    sub_lbl = f"{aff['last_dept']} {aff['last_rank']} · 기사 {art_cnt}건"
+                else:
+                    sub_lbl = f"{aff['last_dept']} {aff['last_rank']}"
                 roadmap_html += f"""
                 <div class="roadmap-node">
                     <div class="roadmap-media">{aff['media']}</div>
-                    <div class="roadmap-period">{aff_yr_txt} : {aff['last_dept']} {aff['last_rank']}</div>
+                    <div class="roadmap-period">{aff_yr_txt} : {sub_lbl}</div>
                 </div>
                 """
-                if idx < len(aff_list) - 1:
-                    roadmap_html += '<div class="roadmap-arrow">➔</div>'
+                if idx < len(enriched_aff_list) - 1:
+                    roadmap_html += '<div class="roadmap-arrow">→</div>'
             roadmap_html += '</div>'
             render_html(roadmap_html)
+            if can_auto_merge_activity:
+                st.caption("공식 [인사] 발령 이력과 실제 작성 기사 출고 이력을 시간순으로 통합한 매체 이동 경로입니다.")
         else:
             render_html("""
             <div class="sub-card-box" style="color: #64748B; font-size: 0.88rem; padding: 16px 20px;">
@@ -1786,7 +1816,7 @@ with tab_search:
         )
         timeline_html = '<div class="timeline-container">'
         for item in timeline_desc:
-            action = item.get("action_type", "발령")
+            action = str(item.get("action_type", "발령") or "발령").replace(" -> ", " → ").replace("->", "→")
             is_job_change = "이직" in action
             dot_class = "timeline-dot timeline-dot-jobchange" if is_job_change else "timeline-dot"
 
@@ -1808,7 +1838,7 @@ with tab_search:
             else:
                 link_html = ''
 
-            raw_snippet = item.get('raw_text', '')
+            raw_snippet = str(item.get('raw_text', '') or '').replace(" -> ", " → ").replace("->", "→")
             timeline_html += f"""
             <div class="timeline-item">
                 <div class="{dot_class}"></div>

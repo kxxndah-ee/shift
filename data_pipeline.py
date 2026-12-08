@@ -2046,7 +2046,7 @@ class PersonnelTrackerEngine:
             if is_job_change_candidate and change_metadata:
                 change_metadata["reporter_id"] = best_cluster["reporter_id"]
                 job_changes_collector.append(change_metadata)
-                record["action_type"] = f"이직: {change_metadata['from_media']} -> {rec_media}"
+                record["action_type"] = f"이직: {change_metadata['from_media']} → {rec_media}"
 
             self._update_display_label(best_cluster)
             return best_cluster
@@ -6374,7 +6374,7 @@ def generate_career_excel(
             {"항목": "현재 직급", "내용": reporter_obj.get("current_rank", "")},
             {"항목": "추적 활동 기간", "내용": f"{metrics.get('first_date', '')} ~ {metrics.get('last_date', '')}"},
             {"항목": "주요 출입처 전문분야", "내용": metrics.get("primary_domain", "일반")},
-            {"항목": "소속 매체 이동 경로", "내용": " -> ".join([f"{a['media']}({a['start_year']}~{a['end_year']})" for a in metrics.get("affiliation_journey", [])])},
+            {"항목": "소속 매체 이동 경로", "내용": " → ".join([f"{a['media']}({a['start_year']}~{a['end_year']})" for a in metrics.get("affiliation_journey", [])])},
             {"항목": "매체 간 이직 횟수", "내용": f"{metrics.get('job_change_count', 0)}회"},
             {"항목": "승진 발령 횟수", "내용": f"{metrics.get('promotion_count', 0)}회"},
             {"항목": "총 수집 발령/활동 건수", "내용": f"{metrics.get('total_records', len(timeline))}건"},
