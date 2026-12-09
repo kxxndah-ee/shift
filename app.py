@@ -925,12 +925,13 @@ with tab_search:
                 d_clean = dept_input.strip()
                 r_clean = rank_input.strip()
 
-                # '뉴스1 건설부동산'을 매체명 칸에 한 번에 입력한 경우 자동 분리
+                # '뉴스1 건설부동산'을 매체명 칸에 한 번에 입력한 경우 자동 분리 (단, '시장경제신문' 등 매체 접미사는 분리하지 않음)
+                _media_sfx_words = {"신문", "신문사", "일보", "일보사", "방송", "방송사", "미디어", "미디어그룹", "뉴스", "닷컴", "사"}
                 if m_clean and not d_clean:
                     for km in sorted(KNOWN_MEDIA_NAMES, key=len, reverse=True):
                         if m_clean.startswith(km) and len(m_clean) > len(km):
                             remainder = m_clean[len(km):].strip()
-                            if remainder:
+                            if remainder and remainder not in _media_sfx_words:
                                 m_clean = km
                                 d_clean = remainder
                                 break
@@ -1029,30 +1030,29 @@ with tab_search:
             if mn_submitted:
                 m_clean = mn_media_input.strip()
                 n_clean = mn_name_input.strip()
+                d_clean = ""
+                r_clean = ""
 
-                # 복합 검색어 감지 및 지능형 분리
-                combined_query = f"{m_clean} {n_clean}".strip()
-                parsed = parse_composite_search_query(combined_query)
-                if parsed.get("media") or parsed.get("name") or parsed.get("dept") or parsed.get("rank"):
-                    m_clean = parsed.get("media", "") or m_clean
-                    n_clean = parsed.get("name", "") or n_clean
-                    d_clean = parsed.get("dept", "")
-                    r_clean = parsed.get("rank", "")
-                else:
-                    d_clean = ""
-                    r_clean = ""
-
-                # 이름 단독 칸에 직급/호칭이나 부서명이 섞인 경우 정제
-                if n_clean:
-                    n_clean = clean_search_name(n_clean)
-
-                # 역할 반전 (매체명 칸에 기자 이름, 기자 이름 칸에 매체명이 들어간 경우 자동 전환)
-                if m_clean and not n_clean:
-                    if not is_media_organization(m_clean) and re.fullmatch(r"[가-힣]{2,4}", m_clean):
-                        m_clean, n_clean = "", m_clean
-                elif m_clean and n_clean:
+                # 두 칸(매체명, 기자 이름)을 모두 입력한 경우 사용자가 지정한 기자 이름을 절대 덮어쓰지 않고 개별 정제만 수행
+                if m_clean and n_clean:
+                    # 역할 반전(이름 칸에 매체명, 매체명 칸에 기자 이름 입력) 교정
                     if is_media_organization(n_clean) and not is_media_organization(m_clean):
                         m_clean, n_clean = n_clean, m_clean
+                    n_clean = clean_search_name(n_clean)
+                else:
+                    # 한 칸에만 복합 검색어를 입력한 경우에만 지능형 자동 분리 적용
+                    combined_query = f"{m_clean} {n_clean}".strip()
+                    parsed = parse_composite_search_query(combined_query)
+                    if parsed.get("media") or parsed.get("name") or parsed.get("dept") or parsed.get("rank"):
+                        m_clean = parsed.get("media", "") or m_clean
+                        n_clean = parsed.get("name", "") or n_clean
+                        d_clean = parsed.get("dept", "")
+                        r_clean = parsed.get("rank", "")
+                    if n_clean:
+                        n_clean = clean_search_name(n_clean)
+                    if m_clean and not n_clean:
+                        if not is_media_organization(m_clean) and re.fullmatch(r"[가-힣]{2,4}", m_clean):
+                            m_clean, n_clean = "", m_clean
 
                 st.session_state["filter_mn_media_val"] = m_clean
                 st.session_state["filter_mn_name_val"] = n_clean

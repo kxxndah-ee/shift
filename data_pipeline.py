@@ -620,7 +620,7 @@ KNOWN_MEDIA_NAMES: set = {
     "청주MBC", "충주MBC", "포항MBC", "안동MBC", "울산MBC", "MBC경남", "경남MBC", "목포MBC", "여수MBC", "제주MBC",
     "KBS부산", "KBS대구", "KBS광주", "KBS대전", "KBS전주", "KBS춘천", "KBS청주", "KBS창원", "KBS제주",
     # 3. 경제지, IT 전문지, 산업 전문지
-    "포브스코리아", "매경이코노미", "한경비즈니스", "팩트경제신문", "스트레이트뉴스", "시장경제",
+    "포브스코리아", "매경이코노미", "한경비즈니스", "팩트경제신문", "스트레이트뉴스", "시장경제", "시장경제신문",
     "비즈니스포스트", "현대경제신문", "이코노믹리뷰", "팝콘뉴스", "국세신문", "세정신문", "세무신문", "대한경제", "건설경제",
     "지디넷", "zdnet", "테크M", "테크m", "보안뉴스", "데일리시큐", "CCTV뉴스", "전자부품",
     "의학신문", "메디칼타임즈", "청년의사", "약업신문", "데일리팜", "메디파나뉴스", "코메디닷컴", "헬스조선", "라포르시안", "병원신문", "한의신문", "치의신보",
@@ -678,22 +678,21 @@ def parse_composite_search_query(q: str) -> Dict[str, str]:
     media, dept, rank, name = "", "", "", ""
     remainder = q
 
-    # 1. 매체명 접두사 감지 (접두사 우선, 미발견 시 전체 포함 매칭)
+    # 1. 매체명 접두사 감지 (접두사 + 신문/방송/미디어 등 접미사 일괄 제거 우선, 미발견 시 포함 매칭)
+    _media_sfx_pat = r"(?:신문사|신문|방송사|방송|미디어그룹|미디어|일보사|일보|뉴스|닷컴|사)?"
     for km in sorted(KNOWN_MEDIA_NAMES, key=len, reverse=True):
-        if remainder.startswith(km) and (len(remainder) == len(km) or remainder[len(km)] in (" ", "·", "-", "_")):
-            media = km
-            remainder = remainder[len(km):].strip(" ·-_")
-            break
-        elif remainder == km:
-            media = km
-            remainder = ""
+        m_pref = re.match(rf"^{re.escape(km)}{_media_sfx_pat}(?=$|[\s·\-_])", remainder)
+        if m_pref:
+            media = normalize_media_name(km)
+            remainder = remainder[m_pref.end():].strip(" ·-_")
             break
 
     if not media:
         for km in sorted(KNOWN_MEDIA_NAMES, key=len, reverse=True):
-            if km in remainder:
-                media = km
-                remainder = remainder.replace(km, "").strip(" ·-_")
+            m_in = re.search(rf"{re.escape(km)}{_media_sfx_pat}", remainder)
+            if m_in:
+                media = normalize_media_name(km)
+                remainder = (remainder[:m_in.start()] + " " + remainder[m_in.end():]).strip(" ·-_")
                 break
 
     # 2. 직급명 감지
@@ -708,14 +707,19 @@ def parse_composite_search_query(q: str) -> Dict[str, str]:
             remainder = re.sub(rf"\b{r}\b|\s*{r}", "", remainder).strip()
             break
 
-    # 3. 부서명 vs 기자명 분리
+    # 3. 부서명 vs 기자명 분리 (언론사 접미사 단어는 절대 성명/부서로 오인하지 않음)
+    _non_person_tokens = {
+        "신문", "신문사", "일보", "일보사", "방송", "방송사", "뉴스", "미디어", "닷컴",
+        "경제", "타임스", "타임즈", "저널", "포스트", "투데이", "데일리", "코리아", "그룹", "주식회사"
+    }
+    _dept_keywords = {"건설부동산", "부동산", "정치", "경제", "사회", "산업", "금융", "증권", "IT", "문화", "국제", "유통", "생활경제", "바이오", "테크"}
     if remainder:
-        tokens = remainder.split()
+        tokens = [t for t in remainder.split() if t not in _non_person_tokens]
         if len(tokens) == 1:
             tok = tokens[0]
             if (
                 any(tok.endswith(suffix) for suffix in ["부", "팀", "국", "실", "센터", "단", "소", "데스크"])
-                or tok in ["건설부동산", "부동산", "정치", "경제", "사회", "산업", "금융", "증권", "IT", "문화", "국제", "유통", "생활경제", "바이오", "테크"]
+                or tok in _dept_keywords
             ):
                 dept = tok
             elif len(tok) in (2, 3, 4) and re.match(r"^[가-힣]+$", tok):
@@ -725,7 +729,13 @@ def parse_composite_search_query(q: str) -> Dict[str, str]:
         elif len(tokens) >= 2:
             found_name, found_dept = "", ""
             for tok in tokens:
-                if not found_name and len(tok) in (2, 3, 4) and re.match(r"^[가-힣]+$", tok) and not any(tok.endswith(sfx) for sfx in ["부", "팀", "국", "실", "센터", "단", "소"]) and tok not in ["건설부동산", "부동산", "정치", "경제", "사회", "산업", "금융", "증권", "IT", "문화", "국제", "유통", "바이오"]:
+                if (
+                    not found_name
+                    and len(tok) in (2, 3, 4)
+                    and re.match(r"^[가-힣]+$", tok)
+                    and not any(tok.endswith(sfx) for sfx in ["부", "팀", "국", "실", "센터", "단", "소"])
+                    and tok not in _dept_keywords
+                ):
                     found_name = tok
                 elif not found_dept:
                     found_dept = tok
