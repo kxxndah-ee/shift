@@ -5372,29 +5372,38 @@ class MediaDatabase:
         r_clean = rank_val.strip() if rank_val else ""
         if not r_clean or not cols:
             return "1=1", []
+        # 동의어 직급 그룹: '사장', '대표이사', '대표' 중 하나를 검색하면 세 직급을 함께 조회
+        rank_synonym_groups = {
+            "사장": ["사장", "대표이사", "대표"],
+            "대표이사": ["사장", "대표이사", "대표"],
+            "대표": ["사장", "대표이사", "대표"],
+        }
         exclusions_map = {
             "국장": ["부국장", "국장석", "국장실"],
             "부장": ["본부장", "부본부장", "부장실"],
             "사장": ["부사장", "사장실"],
             "대표": ["부대표", "대표실"],
+            "대표이사": ["부대표", "대표실"],
             "팀장": ["부팀장", "팀장실"],
             "실장": ["부실장", "실장실"],
             "단장": ["부단장", "단장실"],
             "소장": ["부소장", "소장실"],
             "부국장": ["부국장실"],
         }
-        excl_tokens = exclusions_map.get(r_clean, [])
+        target_ranks = rank_synonym_groups.get(r_clean, [r_clean])
         clauses = []
         params = []
-        for col in cols:
-            expr = f"COALESCE({col}, '')"
-            for ex in excl_tokens:
-                expr = f"REPLACE({expr}, '{ex}', '')"
-            if col.endswith("dept"):
-                clauses.append(f"(COALESCE({col}, '') NOT LIKE '%▦%' AND {expr} LIKE ?)")
-            else:
-                clauses.append(f"{expr} LIKE ?")
-            params.append(f"%{r_clean}%")
+        for tr in target_ranks:
+            excl_tokens = exclusions_map.get(tr, [])
+            for col in cols:
+                expr = f"COALESCE({col}, '')"
+                for ex in excl_tokens:
+                    expr = f"REPLACE({expr}, '{ex}', '')"
+                if col.endswith("dept"):
+                    clauses.append(f"(COALESCE({col}, '') NOT LIKE '%▦%' AND {expr} LIKE ?)")
+                else:
+                    clauses.append(f"{expr} LIKE ?")
+                params.append(f"%{tr}%")
         return f"({' OR '.join(clauses)})", params
 
     def search_reporters(self, name: str = "", media: str = "", dept: str = "", rank: str = "") -> List[Dict[str, Any]]:

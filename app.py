@@ -948,15 +948,16 @@ with tab_search:
                     if any(is_same_media_company(d_clean, km) for km in KNOWN_MEDIA_NAMES) and not any(is_same_media_company(m_clean, km) for km in KNOWN_MEDIA_NAMES):
                         m_clean, d_clean = d_clean, m_clean
 
-                # 부서명 또는 매체명에서 직급이 섞여 입력된 경우(예: '건설부동산 부장') 자동 분리
+                # 부서명 또는 매체명에서 직급이 섞여 입력된 경우(예: '건설부동산 부장', '이데일리 대표이사') 자동 분리
+                _rank_split_terms = ["대표이사", "논설위원", "전문기자", "본부장", "부국장", "부사장", "사장", "국장", "부장", "차장", "팀장", "위원", "대표", "이사", "상무", "전무", "기자"]
                 if d_clean and not r_clean:
-                    for rk in ["논설위원", "전문기자", "본부장", "부국장", "국장", "부장", "차장", "팀장", "위원", "대표", "이사", "상무", "전무", "기자"]:
+                    for rk in _rank_split_terms:
                         if rk in d_clean:
                             r_clean = rk
                             d_clean = d_clean.replace(rk, "").strip()
                             break
                 if m_clean and not r_clean:
-                    for rk in ["논설위원", "전문기자", "본부장", "부국장", "국장", "부장", "차장", "팀장", "위원", "대표", "이사", "상무", "전무", "기자"]:
+                    for rk in _rank_split_terms:
                         if rk in m_clean:
                             r_clean = rk
                             m_clean = m_clean.replace(rk, "").strip()
