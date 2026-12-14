@@ -104,8 +104,23 @@ st.markdown("""
     }
     
     /* 메인 배경 및 레이아웃 */
+    header[data-testid="stHeader"]::before {
+        content: "Shift";
+        position: absolute;
+        left: 64px;
+        top: 50%;
+        transform: translateY(-50%);
+        font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+        font-size: 1.35rem;
+        font-weight: 800;
+        color: #0F172A;
+        letter-spacing: -0.02em;
+        line-height: 1;
+        pointer-events: none;
+        z-index: 2;
+    }
     .main .block-container {
-        padding-top: 1.8rem;
+        padding-top: 1.2rem;
         padding-bottom: 3rem;
         max-width: 1400px;
     }
@@ -807,12 +822,6 @@ with st.sidebar:
 # ==========================================
 # 5. 메인 대시보드 탭 레이아웃
 # ==========================================
-
-st.markdown("""
-<div style="margin-bottom: 20px;">
-    <h2 style="font-weight: 800; color: #0F172A; margin-bottom: 4px;">Shift</h2>
-</div>
-""", unsafe_allow_html=True)
 
 tab_search, tab_monitoring = st.tabs([
     "1. 검색",
