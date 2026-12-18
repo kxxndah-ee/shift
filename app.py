@@ -499,8 +499,68 @@ st.markdown("""
     div[data-testid="stTextInput"] {
         margin-bottom: 0 !important;
     }
-    div[data-testid="stTextInput"] input {
+    div[data-testid="stTextInput"] input,
+    div[data-testid="stDateInput"] input {
         height: 42px !important;
+    }
+    div[data-testid="stSelectbox"] > div > div {
+        min-height: 42px !important;
+    }
+    /* 3번 업로드 탭: 우측 상단 컴팩트 Upload 버튼 스타일 */
+    div[data-testid="stFileUploader"] {
+        margin-bottom: 0 !important;
+    }
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] {
+        background-color: transparent !important;
+        border: none !important;
+        padding: 0 !important;
+        min-height: 0 !important;
+        display: flex !important;
+        justify-content: flex-end !important;
+        align-items: center !important;
+    }
+    div[data-testid="stFileUploaderDropzoneInstructions"] {
+        display: none !important;
+    }
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] button {
+        background-color: #FFFFFF !important;
+        color: #334155 !important;
+        border: 1px solid #CBD5E1 !important;
+        border-radius: 10px !important;
+        padding: 0 18px !important;
+        height: 40px !important;
+        min-height: 40px !important;
+        font-size: 0 !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 7px !important;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06) !important;
+        cursor: pointer !important;
+    }
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] button:hover {
+        background-color: #F8FAFC !important;
+        border-color: #94A3B8 !important;
+    }
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] button::before {
+        content: "" !important;
+        display: inline-block !important;
+        width: 15px !important;
+        height: 15px !important;
+        background-repeat: no-repeat !important;
+        background-position: center !important;
+        background-size: contain !important;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23334155' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/%3E%3Cpolyline points='17 8 12 3 7 8'/%3E%3Cline x1='12' y1='3' x2='12' y2='15'/%3E%3C/svg%3E") !important;
+    }
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] button::after {
+        content: "Upload" !important;
+        font-size: 0.92rem !important;
+        font-weight: 600 !important;
+        color: #334155 !important;
+        line-height: 1 !important;
+    }
+    div[data-testid="stFileUploader"] small {
+        display: none !important;
     }
     div[data-testid="stFormSubmitButton"],
     div.stButton {
@@ -2758,9 +2818,6 @@ with tab_search:
 # TAB 2: 인사 모니터링
 # =========================================================================
 with tab_monitoring:
-    st.markdown("### 인사 모니터링")
-    st.caption("기사 제목에 [인사] 또는 <인사>가 포함된 언론사 공식 인사 기사를 매일 자동 수집·누적하며, 언론사별·발령 구분별로 일목요연하게 정리한 인사 소식 브리핑입니다.")
-
     # 상단 컨트롤 바 (일자 선택, 검색창, 실시간 수집 버튼)
     m_col_date, m_col_search, m_col_btn = st.columns([1.2, 1.8, 1.2], vertical_alignment="bottom")
     with m_col_date:
@@ -3059,45 +3116,41 @@ with tab_monitoring:
 # TAB 3: 업로드 (이미지 · PDF · 텍스트 · 표 통합)
 # =========================================================================
 with tab_upload:
-    render_html("""
-    <div class="topic-section-header">
-        <div class="topic-title-wrapper">
-            <span class="topic-accent-bar" style="background-color: #2563EB;"></span>
-            <span class="topic-section-title">인사 데이터 업로드</span>
-            <span class="badge badge-normal" style="font-size: 0.8rem; font-weight: 700; margin-left: 6px;">이미지 · PDF · 텍스트 · 표 지원</span>
-        </div>
-    </div>
-    """)
-    st.caption("언론사 인사 공지 이미지(PNG·JPG), PDF 문서, 텍스트(복사·붙여넣기·TXT), 엑셀/CSV 표를 한 화면에서 바로 추출·검수하고 데이터베이스에 누적할 수 있습니다.")
-
     # 직전 업로드 완료 배너 표시
     if st.session_state.get("tab3_save_summary"):
         st.success(st.session_state["tab3_save_summary"])
         if st.session_state.get("tab3_github_note"):
             st.info(st.session_state["tab3_github_note"])
 
-    # Step 1: 공통 기본 정보
-    up_c1, up_c2, up_c3 = st.columns([2, 1.5, 1.5])
+    today_kst_up = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=9)).date()
+
+    # Row 1: 언론사명 · 발령일자 · 발령구분 (간결한 1행 배치)
+    up_c1, up_c2, up_c3 = st.columns([1.4, 1.0, 1.0])
     with up_c1:
         up_media_default = st.text_input(
-            "언론사명 (선택 · 비워두면 자동 감지)",
+            "언론사명",
             value=st.session_state.get("up_media_default", ""),
-            placeholder="예: 이투데이, 한국일보, 비즈니스포스트",
+            placeholder="언론사명",
             key="input_up_media_default",
+            label_visibility="collapsed",
         )
     with up_c2:
         up_date_default = st.date_input(
             "발령일자",
-            value=datetime.date.today(),
+            value=today_kst_up,
             key="input_up_date_default",
+            label_visibility="collapsed",
         )
     with up_c3:
-        up_action_default = st.selectbox(
-            "기본 발령구분",
+        up_action_selected = st.selectbox(
+            "발령구분",
             options=["전보", "전보·보직", "보직", "승진", "신규", "배치", "복직", "발령"],
-            index=0,
+            index=None,
+            placeholder="발령구분",
             key="input_up_action_default",
+            label_visibility="collapsed",
         )
+    up_action_default = up_action_selected or "전보"
 
     use_doc_date = st.checkbox(
         "문서 본문에 시행일/발령일자가 있으면 자동 인식 일자 우선 적용",
@@ -3105,76 +3158,45 @@ with tab_upload:
         key="chk_up_auto_date",
     )
 
-    # Step 2: 통합 파일 업로드 + 텍스트 직접 입력
-    col_file, col_text = st.columns([1, 1], gap="medium")
-    with col_file:
-        st.markdown("**파일 업로드 (이미지 · PDF · 텍스트 · 엑셀/CSV)**")
+    # Row 2: 좌측 'DB업로드' + 우측 컴팩트 'Upload' 버튼
+    hdr_l, hdr_r = st.columns([4.5, 1.0], vertical_alignment="bottom")
+    with hdr_l:
+        render_html(
+            '<div style="font-size: 1.25rem; font-weight: 800; color: #0F172A; line-height: 1.2; padding-bottom: 4px;">DB업로드</div>'
+        )
+    with hdr_r:
         uploaded_files = st.file_uploader(
-            "인사 자료 파일 선택 (복수 파일 동시 업로드 가능)",
+            "Upload",
             type=["png", "jpg", "jpeg", "webp", "bmp", "pdf", "txt", "csv", "xlsx", "xls"],
             accept_multiple_files=True,
             key="up_multi_files",
             label_visibility="collapsed",
         )
-        if uploaded_files:
-            img_files = [
-                f for f in uploaded_files
-                if os.path.splitext(f.name.lower())[1] in (".png", ".jpg", ".jpeg", ".webp", ".bmp")
-            ]
-            if img_files:
-                with st.expander(f"업로드한 이미지 미리보기 ({len(img_files)}장)", expanded=False):
-                    for img_f in img_files:
-                        st.image(img_f.getvalue(), caption=img_f.name, use_container_width=True)
 
-    with col_text:
-        st.markdown("**텍스트 직접 붙여넣기**")
-        pasted_text = st.text_area(
-            "인사 공지 원문 텍스트 입력",
-            height=180,
-            placeholder=(
-                "메신저/기사 인사 공지를 그대로 붙여넣으세요.\n"
-                "예)\n"
-                "■ 이투데이\n"
-                "문선영 부장대우 | 정치사회부 | 정치경제부장\n"
-                "구성헌 부장 | 마켓부장 | 금융부장"
-            ),
-            key="up_pasted_text",
-            label_visibility="collapsed",
-        )
+    # Row 3: 전체 폭 텍스트 입력 박스
+    pasted_text = st.text_area(
+        "DB업로드 원문 입력",
+        height=230,
+        placeholder="",
+        key="up_pasted_text",
+        label_visibility="collapsed",
+    )
 
-    # 고급 설정: Gemini Vision API / GitHub 영구 동기화
-    secret_gemini = get_secret("GEMINI_API_KEY", "") or os.environ.get("GEMINI_API_KEY", "")
-    secret_gh = get_secret("GITHUB_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")
-    with st.expander("고급 설정 (고정밀 Vision OCR · 클라우드 영구 동기화)", expanded=False):
-        adv_c1, adv_c2 = st.columns(2)
-        with adv_c1:
-            gemini_key_input = st.text_input(
-                "Gemini API Key (선택 · 복잡한 병합 표 이미지 인식률 향상)",
-                value="",
-                type="password",
-                placeholder="시크릿 설정 시 자동 사용 / 미입력 시 기본 한국어 OCR 사용",
-                key="input_up_gemini_key",
-            )
-            effective_gemini_key = gemini_key_input.strip() or secret_gemini.strip()
-            if effective_gemini_key:
-                st.caption("상태: Gemini Vision AI 엔진 활성")
-            else:
-                st.caption("상태: 기본 한국어 OCR(Tesseract · 클라우드 한국어 OCR) 자동 사용")
-        with adv_c2:
-            gh_token_input = st.text_input(
-                "GitHub Token (선택 · Streamlit Cloud 재부팅 후에도 영구 유지)",
-                value="",
-                type="password",
-                placeholder="시크릿(GITHUB_TOKEN) 설정 시 자동 연동",
-                key="input_up_gh_token",
-            )
-            effective_gh_token = gh_token_input.strip() or secret_gh.strip()
-            sync_to_gh = st.checkbox(
-                "적재 시 GitHub 저장소 시드 파일 자동 동기화",
-                value=bool(effective_gh_token),
-                disabled=not bool(effective_gh_token),
-                key="chk_up_sync_gh",
-            )
+    # 첨부된 이미지 미리보기 (파일 첨부 시에만 간결하게 표시)
+    if uploaded_files:
+        img_files = [
+            f for f in uploaded_files
+            if os.path.splitext(f.name.lower())[1] in (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+        ]
+        if img_files:
+            with st.expander(f"첨부 이미지 미리보기 ({len(img_files)}장)", expanded=False):
+                for img_f in img_files:
+                    st.image(img_f.getvalue(), caption=img_f.name, use_container_width=True)
+
+    # 시크릿이 설정되어 있을 경우 백그라운드 자동 연동 (UI 노출 불필요)
+    effective_gemini_key = (get_secret("GEMINI_API_KEY", "") or os.environ.get("GEMINI_API_KEY", "")).strip()
+    effective_gh_token = (get_secret("GITHUB_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip()
+    sync_to_gh = bool(effective_gh_token)
 
     btn_extract = st.button(
         "데이터 자동 추출 및 미리보기",
