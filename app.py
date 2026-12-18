@@ -565,6 +565,10 @@ st.markdown("""
     div[data-testid="stFileUploader"] small {
         display: none !important;
     }
+    /* 1번 검색 탭: 검색 모드 라디오 가운데 정렬 */
+    .st-key-search_mode_radio div[role="radiogroup"] {
+        justify-content: center !important;
+    }
     div[data-testid="stFormSubmitButton"],
     div.stButton {
         margin-bottom: 0 !important;
@@ -916,20 +920,21 @@ with tab_search:
     st.session_state["search_mode_selection"] = current_mode
     default_mode_idx = search_options.index(current_mode) if current_mode in search_options else 0
 
-    search_mode = st.radio(
-        "검색 모드 선택",
-        options=search_options,
-        horizontal=True,
-        label_visibility="collapsed",
-        index=default_mode_idx,
-        key="search_mode_radio"
-    )
+    _, col_radio_mid, _ = st.columns([1, 2, 1])
+    with col_radio_mid:
+        search_mode = st.radio(
+            "검색 모드 선택",
+            options=search_options,
+            horizontal=True,
+            label_visibility="collapsed",
+            index=default_mode_idx,
+            key="search_mode_radio"
+        )
     st.session_state["search_mode_selection"] = search_mode
 
-    # 1. 이름 검색 (폰트 및 사이즈는 매체·부서 검색과 동일)
+    # 1. 이름 검색 (가운데 정렬, 중제목 제거)
     if search_mode == "이름 검색":
-        st.markdown("##### 이름 검색")
-        col_search_box, col_search_empty = st.columns([1, 2])
+        _, col_search_box, _ = st.columns([1, 1.4, 1])
 
         with col_search_box:
             with st.form(key="realtime_search_form", clear_on_submit=False):
@@ -984,10 +989,9 @@ with tab_search:
                 count_calc_fn=calc_count_name
             )
 
-    # 2. 매체·부서 검색 (검색 버튼 포함, 50% 길이 축소)
+    # 2. 매체·부서 검색 (가운데 정렬, 50% 폭)
     elif search_mode == "매체·부서 검색":
-        st.markdown("##### 매체·부서 검색")
-        col_form_half, col_empty_half = st.columns([1, 1])
+        _, col_form_half, _ = st.columns([1, 2, 1])
 
         with col_form_half:
             with st.form(key="media_dept_search_form", clear_on_submit=False):
@@ -1086,10 +1090,9 @@ with tab_search:
                 count_calc_fn=calc_count_media_dept
             )
 
-    # 3. 매체·이름 검색 (매체명 + 기자 이름)
+    # 3. 매체·이름 검색 (가운데 정렬, 50% 폭)
     elif search_mode == "매체·이름 검색":
-        st.markdown("##### 매체·이름 검색")
-        col_form_half, col_empty_half = st.columns([1, 1])
+        _, col_form_half, _ = st.columns([1, 2, 1])
 
         with col_form_half:
             with st.form(key="media_name_search_form", clear_on_submit=False):
@@ -3127,8 +3130,8 @@ with tab_upload:
 
     today_kst_up = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=9)).date()
 
-    # 입력 영역 전체를 가로 50% 폭으로 컴팩트하게 배치
-    up_form_col, _ = st.columns([1, 1])
+    # 입력 영역 전체를 가로 50% 폭으로 가운데 정렬 배치
+    _, up_form_col, _ = st.columns([1, 2, 1])
     with up_form_col:
         # Row 1: 언론사명 · 발령일자 · 발령구분 (간결한 1행 배치)
         up_c1, up_c2, up_c3 = st.columns([1.3, 1.0, 1.0])
