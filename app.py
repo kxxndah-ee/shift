@@ -565,9 +565,21 @@ st.markdown("""
     div[data-testid="stFileUploader"] small {
         display: none !important;
     }
-    /* 1번 검색 탭: 검색 모드 라디오 가운데 정렬 */
-    .st-key-search_mode_radio div[role="radiogroup"] {
+    /* 1번 검색 탭: 검색 모드 라디오 완전 가운데 정렬 */
+    .st-key-search_mode_radio,
+    .st-key-search_mode_radio div[data-testid="stRadio"],
+    div[data-testid="stElementContainer"]:has(.center-radio-anchor) + div[data-testid="stElementContainer"] div[data-testid="stRadio"] {
+        width: 100% !important;
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+    }
+    .st-key-search_mode_radio div[role="radiogroup"],
+    div[data-testid="stElementContainer"]:has(.center-radio-anchor) + div[data-testid="stElementContainer"] div[role="radiogroup"] {
+        width: 100% !important;
+        display: flex !important;
         justify-content: center !important;
+        align-items: center !important;
     }
     div[data-testid="stFormSubmitButton"],
     div.stButton {
@@ -920,16 +932,15 @@ with tab_search:
     st.session_state["search_mode_selection"] = current_mode
     default_mode_idx = search_options.index(current_mode) if current_mode in search_options else 0
 
-    _, col_radio_mid, _ = st.columns([1, 2, 1])
-    with col_radio_mid:
-        search_mode = st.radio(
-            "검색 모드 선택",
-            options=search_options,
-            horizontal=True,
-            label_visibility="collapsed",
-            index=default_mode_idx,
-            key="search_mode_radio"
-        )
+    st.markdown('<div class="center-radio-anchor" style="display:none;"></div>', unsafe_allow_html=True)
+    search_mode = st.radio(
+        "검색 모드 선택",
+        options=search_options,
+        horizontal=True,
+        label_visibility="collapsed",
+        index=default_mode_idx,
+        key="search_mode_radio"
+    )
     st.session_state["search_mode_selection"] = search_mode
 
     # 1. 이름 검색 (가운데 정렬, 중제목 제거)
