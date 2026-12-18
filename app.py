@@ -44,6 +44,14 @@ from data_pipeline import (
     parse_composite_search_query,
     clean_search_name
 )
+from upload_parser import (
+    extract_from_image,
+    extract_from_pdf,
+    extract_from_tabular,
+    parse_personnel_text,
+    save_uploaded_records,
+    sync_seed_to_github,
+)
 
 
 # ==========================================
@@ -823,9 +831,10 @@ with st.sidebar:
 # 5. 메인 대시보드 탭 레이아웃
 # ==========================================
 
-tab_search, tab_monitoring = st.tabs([
+tab_search, tab_monitoring, tab_upload = st.tabs([
     "1. 검색",
-    "2. 인사 모니터링"
+    "2. 인사 모니터링",
+    "3. 업로드"
 ])
 
 
@@ -3044,4 +3053,425 @@ with tab_monitoring:
                     </div>
                 </div>
                 """)
+
+
+# =========================================================================
+# TAB 3: 업로드 (이미지 · PDF · 텍스트 · 표 통합)
+# =========================================================================
+with tab_upload:
+    render_html("""
+    <div class="topic-section-header">
+        <div class="topic-title-wrapper">
+            <span class="topic-accent-bar" style="background-color: #2563EB;"></span>
+            <span class="topic-section-title">인사 데이터 업로드</span>
+            <span class="badge badge-normal" style="font-size: 0.8rem; font-weight: 700; margin-left: 6px;">이미지 · PDF · 텍스트 · 표 지원</span>
+        </div>
+    </div>
+    """)
+    st.caption("언론사 인사 공지 이미지(PNG·JPG), PDF 문서, 텍스트(복사·붙여넣기·TXT), 엑셀/CSV 표를 한 화면에서 바로 추출·검수하고 데이터베이스에 누적할 수 있습니다.")
+
+    # 직전 업로드 완료 배너 표시
+    if st.session_state.get("tab3_save_summary"):
+        st.success(st.session_state["tab3_save_summary"])
+        if st.session_state.get("tab3_github_note"):
+            st.info(st.session_state["tab3_github_note"])
+
+    # Step 1: 공통 기본 정보
+    up_c1, up_c2, up_c3 = st.columns([2, 1.5, 1.5])
+    with up_c1:
+        up_media_default = st.text_input(
+            "언론사명 (선택 · 비워두면 자동 감지)",
+            value=st.session_state.get("up_media_default", ""),
+            placeholder="예: 이투데이, 한국일보, 비즈니스포스트",
+            key="input_up_media_default",
+        )
+    with up_c2:
+        up_date_default = st.date_input(
+            "발령일자",
+            value=datetime.date.today(),
+            key="input_up_date_default",
+        )
+    with up_c3:
+        up_action_default = st.selectbox(
+            "기본 발령구분",
+            options=["전보", "전보·보직", "보직", "승진", "신규", "배치", "복직", "발령"],
+            index=0,
+            key="input_up_action_default",
+        )
+
+    use_doc_date = st.checkbox(
+        "문서 본문에 시행일/발령일자가 있으면 자동 인식 일자 우선 적용",
+        value=False,
+        key="chk_up_auto_date",
+    )
+
+    # Step 2: 통합 파일 업로드 + 텍스트 직접 입력
+    col_file, col_text = st.columns([1, 1], gap="medium")
+    with col_file:
+        st.markdown("**파일 업로드 (이미지 · PDF · 텍스트 · 엑셀/CSV)**")
+        uploaded_files = st.file_uploader(
+            "인사 자료 파일 선택 (복수 파일 동시 업로드 가능)",
+            type=["png", "jpg", "jpeg", "webp", "bmp", "pdf", "txt", "csv", "xlsx", "xls"],
+            accept_multiple_files=True,
+            key="up_multi_files",
+            label_visibility="collapsed",
+        )
+        if uploaded_files:
+            img_files = [
+                f for f in uploaded_files
+                if os.path.splitext(f.name.lower())[1] in (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+            ]
+            if img_files:
+                with st.expander(f"업로드한 이미지 미리보기 ({len(img_files)}장)", expanded=False):
+                    for img_f in img_files:
+                        st.image(img_f.getvalue(), caption=img_f.name, use_container_width=True)
+
+    with col_text:
+        st.markdown("**텍스트 직접 붙여넣기**")
+        pasted_text = st.text_area(
+            "인사 공지 원문 텍스트 입력",
+            height=180,
+            placeholder=(
+                "메신저/기사 인사 공지를 그대로 붙여넣으세요.\n"
+                "예)\n"
+                "■ 이투데이\n"
+                "문선영 부장대우 | 정치사회부 | 정치경제부장\n"
+                "구성헌 부장 | 마켓부장 | 금융부장"
+            ),
+            key="up_pasted_text",
+            label_visibility="collapsed",
+        )
+
+    # 고급 설정: Gemini Vision API / GitHub 영구 동기화
+    secret_gemini = get_secret("GEMINI_API_KEY", "") or os.environ.get("GEMINI_API_KEY", "")
+    secret_gh = get_secret("GITHUB_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")
+    with st.expander("고급 설정 (고정밀 Vision OCR · 클라우드 영구 동기화)", expanded=False):
+        adv_c1, adv_c2 = st.columns(2)
+        with adv_c1:
+            gemini_key_input = st.text_input(
+                "Gemini API Key (선택 · 복잡한 병합 표 이미지 인식률 향상)",
+                value="",
+                type="password",
+                placeholder="시크릿 설정 시 자동 사용 / 미입력 시 기본 한국어 OCR 사용",
+                key="input_up_gemini_key",
+            )
+            effective_gemini_key = gemini_key_input.strip() or secret_gemini.strip()
+            if effective_gemini_key:
+                st.caption("상태: Gemini Vision AI 엔진 활성")
+            else:
+                st.caption("상태: 기본 한국어 OCR(Tesseract · 클라우드 한국어 OCR) 자동 사용")
+        with adv_c2:
+            gh_token_input = st.text_input(
+                "GitHub Token (선택 · Streamlit Cloud 재부팅 후에도 영구 유지)",
+                value="",
+                type="password",
+                placeholder="시크릿(GITHUB_TOKEN) 설정 시 자동 연동",
+                key="input_up_gh_token",
+            )
+            effective_gh_token = gh_token_input.strip() or secret_gh.strip()
+            sync_to_gh = st.checkbox(
+                "적재 시 GitHub 저장소 시드 파일 자동 동기화",
+                value=bool(effective_gh_token),
+                disabled=not bool(effective_gh_token),
+                key="chk_up_sync_gh",
+            )
+
+    btn_extract = st.button(
+        "데이터 자동 추출 및 미리보기",
+        type="primary",
+        use_container_width=True,
+        key="btn_up_extract",
+    )
+
+    if btn_extract:
+        st.session_state["tab3_save_summary"] = ""
+        st.session_state["tab3_github_note"] = ""
+        if not uploaded_files and not (pasted_text or "").strip():
+            st.warning("파일(이미지·PDF·TXT·CSV·Excel)을 업로드하거나 텍스트를 입력해 주세요.")
+        else:
+            date_arg = "" if use_doc_date else up_date_default.strftime("%Y-%m-%d")
+            media_arg = up_media_default.strip()
+            all_extracted: List[Dict[str, Any]] = []
+            raw_chunks: List[str] = []
+            engines_used: List[str] = []
+            all_warnings: List[str] = []
+
+            with st.spinner("업로드 자료를 분석하고 인사 항목을 구조화하는 중..."):
+                # 1) 파일 처리
+                for f_obj in (uploaded_files or []):
+                    fname = f_obj.name
+                    ext = os.path.splitext(fname.lower())[1]
+                    f_bytes = f_obj.getvalue()
+                    try:
+                        if ext in (".png", ".jpg", ".jpeg", ".webp", ".bmp"):
+                            res = extract_from_image(
+                                f_bytes,
+                                fname,
+                                default_media=media_arg,
+                                default_date=date_arg,
+                                default_action=up_action_default,
+                                gemini_api_key=effective_gemini_key,
+                            )
+                        elif ext == ".pdf":
+                            res = extract_from_pdf(
+                                f_bytes,
+                                fname,
+                                default_media=media_arg,
+                                default_date=date_arg,
+                                default_action=up_action_default,
+                                gemini_api_key=effective_gemini_key,
+                            )
+                        elif ext in (".csv", ".xlsx", ".xls"):
+                            res = extract_from_tabular(
+                                f_bytes,
+                                fname,
+                                default_media=media_arg,
+                                default_date=date_arg or up_date_default.strftime("%Y-%m-%d"),
+                                default_action=up_action_default,
+                            )
+                        else:
+                            # .txt 등 텍스트 파일
+                            txt_decoded = ""
+                            for enc in ("utf-8-sig", "utf-8", "cp949", "euc-kr"):
+                                try:
+                                    txt_decoded = f_bytes.decode(enc)
+                                    break
+                                except Exception:
+                                    continue
+                            recs = parse_personnel_text(
+                                txt_decoded,
+                                default_media=media_arg,
+                                default_date=date_arg,
+                                default_action=up_action_default,
+                            )
+                            res = {
+                                "records": recs,
+                                "raw_text": txt_decoded,
+                                "engine": "텍스트 파일 파서",
+                                "warnings": [] if recs else [f"{fname}: 인사 항목을 자동 인식하지 못했습니다."],
+                            }
+
+                        all_extracted.extend(res.get("records", []))
+                        if res.get("raw_text"):
+                            raw_chunks.append(f"[{fname}]\n{res['raw_text']}")
+                        if res.get("engine"):
+                            engines_used.append(f"{fname}: {res['engine']}")
+                        all_warnings.extend(res.get("warnings", []))
+                    except Exception as e:
+                        all_warnings.append(f"{fname} 처리 오류: {e}")
+
+                # 2) 직접 붙여넣은 텍스트 처리
+                if (pasted_text or "").strip():
+                    recs_txt = parse_personnel_text(
+                        pasted_text,
+                        default_media=media_arg,
+                        default_date=date_arg,
+                        default_action=up_action_default,
+                    )
+                    all_extracted.extend(recs_txt)
+                    raw_chunks.append(f"[직접 입력 텍스트]\n{pasted_text.strip()}")
+                    engines_used.append("직접 입력 텍스트 파서")
+                    if not recs_txt:
+                        all_warnings.append("직접 입력한 텍스트에서 인사 항목을 자동 추출하지 못했습니다. 아래 표에서 직접 행을 추가하거나 형식을 보정해 주세요.")
+
+            # 추출 결과를 세션 상태에 저장
+            st.session_state["up_preview_rows"] = all_extracted
+            st.session_state["up_raw_text_buffer"] = "\n\n".join(raw_chunks)
+            st.session_state["up_engines_used"] = engines_used
+            st.session_state["up_warnings"] = all_warnings
+            st.session_state["up_editor_version"] = st.session_state.get("up_editor_version", 0) + 1
+
+    # Step 3: 추출 결과 검수 및 DB 적재 UI
+    has_preview = (
+        "up_preview_rows" in st.session_state
+        and (
+            bool(st.session_state.get("up_preview_rows"))
+            or bool(st.session_state.get("up_raw_text_buffer"))
+            or bool(st.session_state.get("up_warnings"))
+        )
+    )
+    if has_preview:
+        render_html('<div class="topic-section-divider"></div>')
+        render_html("""
+        <div class="topic-section-header">
+            <div class="topic-title-wrapper">
+                <span class="topic-accent-bar" style="background-color: #10B981;"></span>
+                <span class="topic-section-title">추출 결과 검수 및 DB 적재</span>
+            </div>
+        </div>
+        """)
+
+        engines_info = st.session_state.get("up_engines_used") or []
+        if engines_info:
+            st.caption("사용된 추출 엔진: " + " · ".join(engines_info))
+
+        for w_msg in (st.session_state.get("up_warnings") or []):
+            st.warning(w_msg)
+
+        # 추출 원문 텍스트 수정 후 재파싱 지원
+        if st.session_state.get("up_raw_text_buffer"):
+            with st.expander("추출 원문 텍스트 확인 및 재파싱 (OCR 오타 보정용)", expanded=False):
+                edited_raw = st.text_area(
+                    "추출된 원문 텍스트",
+                    value=st.session_state.get("up_raw_text_buffer", ""),
+                    height=180,
+                    key=f"up_raw_edit_{st.session_state.get('up_editor_version', 0)}",
+                    label_visibility="collapsed",
+                )
+                if st.button("수정한 텍스트로 다시 파싱", key="btn_up_reparse"):
+                    date_arg_rp = "" if use_doc_date else up_date_default.strftime("%Y-%m-%d")
+                    reparsed = parse_personnel_text(
+                        edited_raw,
+                        default_media=up_media_default.strip(),
+                        default_date=date_arg_rp,
+                        default_action=up_action_default,
+                    )
+                    st.session_state["up_preview_rows"] = reparsed
+                    st.session_state["up_raw_text_buffer"] = edited_raw
+                    st.session_state["up_warnings"] = [] if reparsed else ["재파싱 결과가 0건입니다. 아래 표에서 직접 입력해 주세요."]
+                    st.session_state["up_editor_version"] = st.session_state.get("up_editor_version", 0) + 1
+                    st.rerun()
+
+        preview_rows = st.session_state.get("up_preview_rows") or []
+        if preview_rows:
+            df_edit_src = pd.DataFrame(
+                [
+                    {
+                        "적재": True,
+                        "발령일자": r.get("pub_date", up_date_default.strftime("%Y-%m-%d")),
+                        "언론사": r.get("media", up_media_default.strip()),
+                        "성명": r.get("name", ""),
+                        "부서": r.get("dept", ""),
+                        "직급": r.get("rank_title", "기자"),
+                        "발령구분": r.get("action_type", up_action_default),
+                        "비고": r.get("note", ""),
+                    }
+                    for r in preview_rows
+                ]
+            )
+        else:
+            df_edit_src = pd.DataFrame(
+                [
+                    {
+                        "적재": True,
+                        "발령일자": up_date_default.strftime("%Y-%m-%d"),
+                        "언론사": up_media_default.strip(),
+                        "성명": "",
+                        "부서": "",
+                        "직급": "기자",
+                        "발령구분": up_action_default,
+                        "비고": "",
+                    }
+                ]
+            )
+
+        st.caption("셀을 클릭해 오타를 바로 수정하거나 하단(+)에서 행을 직접 추가할 수 있습니다. 적재할 항목만 체크한 뒤 아래 버튼을 눌러 주세요.")
+        edited_df = st.data_editor(
+            df_edit_src,
+            use_container_width=True,
+            num_rows="dynamic",
+            hide_index=True,
+            column_config={
+                "적재": st.column_config.CheckboxColumn("적재", default=True, width="small"),
+                "발령일자": st.column_config.TextColumn("발령일자", width="small"),
+                "언론사": st.column_config.TextColumn("언론사", width="medium"),
+                "성명": st.column_config.TextColumn("성명", width="small"),
+                "부서": st.column_config.TextColumn("부서", width="medium"),
+                "직급": st.column_config.TextColumn("직급", width="medium"),
+                "발령구분": st.column_config.TextColumn("발령구분", width="small"),
+                "비고": st.column_config.TextColumn("비고", width="large"),
+            },
+            key=f"up_data_editor_{st.session_state.get('up_editor_version', 0)}",
+        )
+
+        save_c1, save_c2, save_c3 = st.columns([2, 1, 1])
+        with save_c1:
+            btn_commit_db = st.button(
+                "선택 항목 데이터베이스에 적재",
+                type="primary",
+                use_container_width=True,
+                key="btn_up_commit_db",
+            )
+        with save_c2:
+            # 검수 표 엑셀 다운로드
+            xl_out = io.BytesIO()
+            with pd.ExcelWriter(xl_out, engine="openpyxl") as writer:
+                edited_df.drop(columns=["적재"], errors="ignore").to_excel(
+                    writer, sheet_name="업로드인사", index=False
+                )
+            st.download_button(
+                "검수 표 엑셀 다운로드",
+                data=xl_out.getvalue(),
+                file_name=f"{up_date_default.strftime('%Y-%m-%d')}_업로드인사.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                use_container_width=True,
+                key="btn_up_dl_excel",
+            )
+        with save_c3:
+            if st.button("미리보기 초기화", use_container_width=True, key="btn_up_clear"):
+                st.session_state.pop("up_preview_rows", None)
+                st.session_state.pop("up_raw_text_buffer", None)
+                st.session_state.pop("up_engines_used", None)
+                st.session_state.pop("up_warnings", None)
+                st.session_state.pop("tab3_save_summary", None)
+                st.session_state.pop("tab3_github_note", None)
+                st.rerun()
+
+        if btn_commit_db:
+            valid_rows: List[Dict[str, str]] = []
+            missing_media = 0
+            for _, row in edited_df.iterrows():
+                if not bool(row.get("적재", True)):
+                    continue
+                nm = str(row.get("성명") or "").strip()
+                med = str(row.get("언론사") or "").strip() or up_media_default.strip()
+                dt = str(row.get("발령일자") or "").strip() or up_date_default.strftime("%Y-%m-%d")
+                if not nm:
+                    continue
+                if not med:
+                    missing_media += 1
+                    continue
+                valid_rows.append(
+                    {
+                        "pub_date": dt,
+                        "media": med,
+                        "name": nm,
+                        "dept": str(row.get("부서") or "").strip(),
+                        "rank_title": str(row.get("직급") or "기자").strip() or "기자",
+                        "action_type": str(row.get("발령구분") or up_action_default).strip() or up_action_default,
+                        "note": str(row.get("비고") or "").strip(),
+                    }
+                )
+
+            if missing_media > 0:
+                st.error(f"언론사명이 비어 있는 행이 {missing_media}건 있습니다. 상단 '언론사명' 또는 표의 '언론사' 칸을 입력해 주세요.")
+            elif not valid_rows:
+                st.warning("적재할 유효한 항목(성명·언론사 포함)이 없습니다.")
+            else:
+                with st.spinner(f"{len(valid_rows)}건의 인사 데이터를 DB에 적재하고 시드를 동기화하는 중..."):
+                    res_save = save_uploaded_records(db, valid_rows)
+                    get_cached_stats.clear()
+
+                    gh_note = ""
+                    if sync_to_gh and effective_gh_token and res_save["inserted"] > 0:
+                        seed_file_path = str(Path(__file__).parent / "data" / "archive_seed.json.gz")
+                        ok_gh, msg_gh = sync_seed_to_github(
+                            seed_file_path,
+                            effective_gh_token,
+                            commit_message=f"data: upload {res_save['inserted']} personnel records via Shift app",
+                        )
+                        gh_note = msg_gh if ok_gh else f"로컬 적재는 완료되었으나 GitHub 동기화 실패: {msg_gh}"
+
+                    st.session_state["tab3_save_summary"] = (
+                        f"DB 적재 완료 · 신규 반영 {res_save['inserted']}건 "
+                        f"(기존 인물 연계 {res_save['reused_ids']}명 · 신규 인물 {res_save['created_ids']}명 · 중복 건너뜀 {res_save['skipped_dup']}건) "
+                        f"→ 누적 {res_save['stats']['reporters']:,}명 / {res_save['stats']['records']:,}건"
+                    )
+                    st.session_state["tab3_github_note"] = gh_note
+                    st.session_state.pop("up_preview_rows", None)
+                    st.session_state.pop("up_raw_text_buffer", None)
+                    st.session_state.pop("up_engines_used", None)
+                    st.session_state.pop("up_warnings", None)
+                    st.rerun()
+
 
