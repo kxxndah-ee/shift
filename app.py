@@ -538,6 +538,9 @@ st.markdown("""
         box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06) !important;
         cursor: pointer !important;
     }
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] button > * {
+        display: none !important;
+    }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] button:hover {
         background-color: #F8FAFC !important;
         border-color: #94A3B8 !important;
@@ -3124,86 +3127,89 @@ with tab_upload:
 
     today_kst_up = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=9)).date()
 
-    # Row 1: 언론사명 · 발령일자 · 발령구분 (간결한 1행 배치)
-    up_c1, up_c2, up_c3 = st.columns([1.4, 1.0, 1.0])
-    with up_c1:
-        up_media_default = st.text_input(
-            "언론사명",
-            value=st.session_state.get("up_media_default", ""),
-            placeholder="언론사명",
-            key="input_up_media_default",
+    # 입력 영역 전체를 가로 50% 폭으로 컴팩트하게 배치
+    up_form_col, _ = st.columns([1, 1])
+    with up_form_col:
+        # Row 1: 언론사명 · 발령일자 · 발령구분 (간결한 1행 배치)
+        up_c1, up_c2, up_c3 = st.columns([1.3, 1.0, 1.0])
+        with up_c1:
+            up_media_default = st.text_input(
+                "언론사명",
+                value=st.session_state.get("up_media_default", ""),
+                placeholder="언론사명",
+                key="input_up_media_default",
+                label_visibility="collapsed",
+            )
+        with up_c2:
+            up_date_default = st.date_input(
+                "발령일자",
+                value=today_kst_up,
+                key="input_up_date_default",
+                label_visibility="collapsed",
+            )
+        with up_c3:
+            up_action_selected = st.selectbox(
+                "발령구분",
+                options=["전보", "전보·보직", "보직", "승진", "신규", "배치", "복직", "발령"],
+                index=None,
+                placeholder="발령구분",
+                key="input_up_action_default",
+                label_visibility="collapsed",
+            )
+        up_action_default = up_action_selected or "전보"
+
+        use_doc_date = st.checkbox(
+            "문서 본문에 시행일/발령일자가 있으면 자동 인식 일자 우선 적용",
+            value=False,
+            key="chk_up_auto_date",
+        )
+
+        # Row 2: 좌측 'DB업로드' + 우측 컴팩트 'Upload' 버튼
+        hdr_l, hdr_r = st.columns([3.0, 1.0], vertical_alignment="bottom")
+        with hdr_l:
+            render_html(
+                '<div style="font-size: 1.25rem; font-weight: 800; color: #0F172A; line-height: 1.2; padding-bottom: 4px;">DB업로드</div>'
+            )
+        with hdr_r:
+            uploaded_files = st.file_uploader(
+                "Upload",
+                type=["png", "jpg", "jpeg", "webp", "bmp", "pdf", "txt", "csv", "xlsx", "xls"],
+                accept_multiple_files=True,
+                key="up_multi_files",
+                label_visibility="collapsed",
+            )
+
+        # Row 3: 텍스트 입력 박스 (50% 폭 맞춤)
+        pasted_text = st.text_area(
+            "DB업로드 원문 입력",
+            height=220,
+            placeholder="",
+            key="up_pasted_text",
             label_visibility="collapsed",
         )
-    with up_c2:
-        up_date_default = st.date_input(
-            "발령일자",
-            value=today_kst_up,
-            key="input_up_date_default",
-            label_visibility="collapsed",
+
+        # 첨부된 이미지 미리보기 (파일 첨부 시에만 간결하게 표시)
+        if uploaded_files:
+            img_files = [
+                f for f in uploaded_files
+                if os.path.splitext(f.name.lower())[1] in (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+            ]
+            if img_files:
+                with st.expander(f"첨부 이미지 미리보기 ({len(img_files)}장)", expanded=False):
+                    for img_f in img_files:
+                        st.image(img_f.getvalue(), caption=img_f.name, use_container_width=True)
+
+        # 시크릿이 설정되어 있을 경우 백그라운드 자동 연동 (UI 노출 불필요)
+        effective_gemini_key = (get_secret("GEMINI_API_KEY", "") or os.environ.get("GEMINI_API_KEY", "")).strip()
+        effective_gh_token = (get_secret("GITHUB_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip()
+        sync_to_gh = bool(effective_gh_token)
+
+        btn_extract = st.button(
+            "데이터 자동 추출 및 미리보기",
+            type="primary",
+            use_container_width=True,
+            key="btn_up_extract",
         )
-    with up_c3:
-        up_action_selected = st.selectbox(
-            "발령구분",
-            options=["전보", "전보·보직", "보직", "승진", "신규", "배치", "복직", "발령"],
-            index=None,
-            placeholder="발령구분",
-            key="input_up_action_default",
-            label_visibility="collapsed",
-        )
-    up_action_default = up_action_selected or "전보"
-
-    use_doc_date = st.checkbox(
-        "문서 본문에 시행일/발령일자가 있으면 자동 인식 일자 우선 적용",
-        value=False,
-        key="chk_up_auto_date",
-    )
-
-    # Row 2: 좌측 'DB업로드' + 우측 컴팩트 'Upload' 버튼
-    hdr_l, hdr_r = st.columns([4.5, 1.0], vertical_alignment="bottom")
-    with hdr_l:
-        render_html(
-            '<div style="font-size: 1.25rem; font-weight: 800; color: #0F172A; line-height: 1.2; padding-bottom: 4px;">DB업로드</div>'
-        )
-    with hdr_r:
-        uploaded_files = st.file_uploader(
-            "Upload",
-            type=["png", "jpg", "jpeg", "webp", "bmp", "pdf", "txt", "csv", "xlsx", "xls"],
-            accept_multiple_files=True,
-            key="up_multi_files",
-            label_visibility="collapsed",
-        )
-
-    # Row 3: 전체 폭 텍스트 입력 박스
-    pasted_text = st.text_area(
-        "DB업로드 원문 입력",
-        height=230,
-        placeholder="",
-        key="up_pasted_text",
-        label_visibility="collapsed",
-    )
-
-    # 첨부된 이미지 미리보기 (파일 첨부 시에만 간결하게 표시)
-    if uploaded_files:
-        img_files = [
-            f for f in uploaded_files
-            if os.path.splitext(f.name.lower())[1] in (".png", ".jpg", ".jpeg", ".webp", ".bmp")
-        ]
-        if img_files:
-            with st.expander(f"첨부 이미지 미리보기 ({len(img_files)}장)", expanded=False):
-                for img_f in img_files:
-                    st.image(img_f.getvalue(), caption=img_f.name, use_container_width=True)
-
-    # 시크릿이 설정되어 있을 경우 백그라운드 자동 연동 (UI 노출 불필요)
-    effective_gemini_key = (get_secret("GEMINI_API_KEY", "") or os.environ.get("GEMINI_API_KEY", "")).strip()
-    effective_gh_token = (get_secret("GITHUB_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip()
-    sync_to_gh = bool(effective_gh_token)
-
-    btn_extract = st.button(
-        "데이터 자동 추출 및 미리보기",
-        type="primary",
-        use_container_width=True,
-        key="btn_up_extract",
-    )
 
     if btn_extract:
         st.session_state["tab3_save_summary"] = ""
