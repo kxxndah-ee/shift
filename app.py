@@ -953,10 +953,10 @@ with st.sidebar:
 # 5. 메인 대시보드 탭 레이아웃
 # ==========================================
 
-tab_search, tab_monitoring, tab_upload = st.tabs([
+tab_search, tab_upload, tab_monitoring = st.tabs([
     "1. 검색",
-    "2. 인사 모니터링",
-    "3. 업로드"
+    "2. 업로드",
+    "3. 인사 모니터링"
 ])
 
 
