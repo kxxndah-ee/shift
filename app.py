@@ -599,22 +599,6 @@ st.markdown("""
     div[data-testid="stFileUploader"] small {
         display: none !important;
     }
-    /* 1번 검색 탭: 검색 모드 라디오 완전 가운데 정렬 */
-    .st-key-search_mode_radio,
-    .st-key-search_mode_radio div[data-testid="stRadio"],
-    div[data-testid="stElementContainer"]:has(.center-radio-anchor) + div[data-testid="stElementContainer"] div[data-testid="stRadio"] {
-        width: 100% !important;
-        display: flex !important;
-        flex-direction: column !important;
-        align-items: center !important;
-    }
-    .st-key-search_mode_radio div[role="radiogroup"],
-    div[data-testid="stElementContainer"]:has(.center-radio-anchor) + div[data-testid="stElementContainer"] div[role="radiogroup"] {
-        width: 100% !important;
-        display: flex !important;
-        justify-content: center !important;
-        align-items: center !important;
-    }
     div[data-testid="stFormSubmitButton"],
     div.stButton {
         margin-bottom: 0 !important;
@@ -966,15 +950,17 @@ with tab_search:
     st.session_state["search_mode_selection"] = current_mode
     default_mode_idx = search_options.index(current_mode) if current_mode in search_options else 0
 
-    st.markdown('<div class="center-radio-anchor" style="display:none;"></div>', unsafe_allow_html=True)
-    search_mode = st.radio(
-        "검색 모드 선택",
-        options=search_options,
-        horizontal=True,
-        label_visibility="collapsed",
-        index=default_mode_idx,
-        key="search_mode_radio"
-    )
+    active_mode_for_layout = st.session_state.get("search_mode_radio", current_mode)
+    _, col_mode_wrap, _ = st.columns([1, 1.4, 1] if active_mode_for_layout == "이름 검색" else [1, 2, 1])
+    with col_mode_wrap:
+        search_mode = st.radio(
+            "검색 모드 선택",
+            options=search_options,
+            horizontal=True,
+            label_visibility="collapsed",
+            index=default_mode_idx,
+            key="search_mode_radio"
+        )
     st.session_state["search_mode_selection"] = search_mode
 
     # 1. 이름 검색 (가운데 정렬, 중제목 제거)
@@ -2877,19 +2863,21 @@ with tab_monitoring:
     with m_col_search:
         filter_kw = st.text_input("인사 소식 내 검색", placeholder="언론사명, 기자명, 부서명 검색", label_visibility="collapsed")
     with m_col_btn:
-        if st.button("당일 인사 실시간 수집 및 새로고침", use_container_width=True, type="primary"):
-            with st.spinner("온라인 포털에서 당일 및 최신 [인사]/<인사> 기사 전문을 실시간 수집 및 분석 중..."):
-                nid = get_secret("naver_client_id", "")
-                nsec = get_secret("naver_client_secret", "")
-                res = OnlineNewsTracker.fetch_daily_personnel_news(
-                    target_date=str(selected_date),
-                    max_articles=25,
-                    client_id=nid,
-                    client_secret=nsec
-                )
-                st.session_state["upload_banner"] = res.get("message", "공식 [인사]/<인사> 기사 실시간 수집 및 정리가 완료되었습니다.")
-                st.cache_data.clear()
-                st.rerun()
+        refresh_clicked = st.button("새로고침", use_container_width=True, type="primary")
+
+    if refresh_clicked:
+        with st.spinner(""):
+            nid = get_secret("naver_client_id", "")
+            nsec = get_secret("naver_client_secret", "")
+            res = OnlineNewsTracker.fetch_daily_personnel_news(
+                target_date=str(selected_date),
+                max_articles=25,
+                client_id=nid,
+                client_secret=nsec
+            )
+            st.session_state["upload_banner"] = res.get("message", "공식 [인사]/<인사> 기사 실시간 수집 및 정리가 완료되었습니다.")
+            st.cache_data.clear()
+            st.rerun()
 
     # 데이터 로드: 선택된 일자 우선 조회, 없으면 최근 전체 조회
     @st.cache_data(ttl=300)
@@ -3007,11 +2995,8 @@ with tab_monitoring:
         </div>
         """)
 
-    if is_showing_fallback and not filter_kw.strip():
-        st.info(f"{date_str} 일자의 공식 [인사]/<인사> 기사가 아직 수집되지 않아 가장 최근 수집된 인사 소식을 표시하고 있습니다. 실시간 기사를 확인하시려면 상단 '당일 인사 실시간 수집 및 새로고침' 버튼을 눌러주세요.")
-
     if not media_news_list:
-        st.warning("표시할 [인사]/<인사> 공식 인사 소식이 없습니다. 상단 '당일 인사 실시간 수집 및 새로고침' 버튼을 눌러 온라인 기사에서 발령 명단을 수집하세요.")
+        st.warning("표시할 [인사]/<인사> 공식 인사 소식이 없습니다. 상단 '새로고침' 버튼을 눌러 온라인 기사에서 발령 명단을 수집하세요.")
     else:
         render_html("""
         <div class="topic-section-header">
