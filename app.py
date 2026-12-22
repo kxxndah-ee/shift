@@ -618,11 +618,15 @@ st.markdown("""
     div[data-testid="stFileUploader"] small {
         display: none !important;
     }
-    /* 1번 검색 탭: 중앙 50% 폭 컨테이너 (컬럼 중첩 없이 단일 폼으로 전환 잔상 원천 차단) */
+    /* 1번 검색 탭: 중앙 50% 폭 컨테이너 및 모드 전환 시 이전 컬럼/위젯 잔상 즉시 숨김 */
     .st-key-search_center_box {
         max-width: 720px !important;
         width: 100% !important;
         margin: 0 auto !important;
+    }
+    .st-key-search_center_box div[data-testid="stForm"]:has([data-stale="false"]) div[data-testid="stColumn"]:has(> div > div[data-stale="true"]),
+    .st-key-search_center_box div[data-testid="stForm"]:has([data-stale="false"]) [data-stale="true"] {
+        display: none !important;
     }
     div[data-testid="stFormSubmitButton"],
     div.stButton {
@@ -2988,8 +2992,12 @@ with tab_monitoring:
     promotions_count = sum(1 for r in all_raw_recs if "승진" in r.get("action_type", ""))
     transfers_count = sum(1 for r in all_raw_recs if any(k in r.get("action_type", "") for k in ["전보", "보임", "보직"]))
     
-    # 최근 감지된 이직 건수
-    job_changes = db.get_job_changes(limit=10)
+    # 최근 감지된 이직 건수 (탭 전환 및 라디오 변경 시 불필요한 DB 재조회 방지용 캐싱)
+    @st.cache_data(ttl=300)
+    def get_cached_recent_job_changes(seed_sig: str):
+        return db.get_job_changes(limit=10)
+
+    job_changes = get_cached_recent_job_changes(_seed_sig)
     job_changes_count = len(job_changes)
 
     date_display_text = date_str if not is_showing_fallback else f"최근 수집"
