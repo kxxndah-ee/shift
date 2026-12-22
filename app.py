@@ -534,7 +534,7 @@ st.markdown("""
     div[data-testid="stSelectbox"] > div > div {
         min-height: 42px !important;
     }
-    /* 3번 업로드 탭: 우측 상단 컴팩트 Upload 버튼 스타일 (입력칸과 42px 높이·우측 끝선 완벽 일치) */
+    /* 3번 업로드 탭: 우측 상단 컴팩트 Upload 버튼 스타일 (입력칸과 42px 높이·수평 레벨·우측 끝선 완벽 일치) */
     div[data-testid="stFileUploader"] {
         width: 100% !important;
         margin: 0 !important;
@@ -542,6 +542,8 @@ st.markdown("""
     }
     div[data-testid="stFileUploader"] > div {
         width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
     }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] {
         width: 100% !important;
@@ -551,20 +553,24 @@ st.markdown("""
         margin: 0 !important;
         height: 42px !important;
         min-height: 42px !important;
+        max-height: 42px !important;
         display: flex !important;
+        flex-direction: row !important;
         justify-content: flex-end !important;
         align-items: center !important;
     }
-    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > span,
-    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > div {
-        margin-left: auto !important;
-        margin-right: 0 !important;
-        padding-right: 0 !important;
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > *:not(button):not(:has(button)),
+    div[data-testid="stFileUploaderDropzoneInstructions"],
+    div[data-testid="stFileUploader"] small,
+    div[data-testid="stFileUploader"] p {
+        display: none !important;
+    }
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > *:has(button) {
+        margin: 0 0 0 auto !important;
+        padding: 0 !important;
         display: flex !important;
         justify-content: flex-end !important;
-    }
-    div[data-testid="stFileUploaderDropzoneInstructions"] {
-        display: none !important;
+        align-items: center !important;
     }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] button {
         background-color: #FFFFFF !important;
@@ -963,9 +969,8 @@ with tab_search:
     st.session_state["search_mode_selection"] = current_mode
     default_mode_idx = search_options.index(current_mode) if current_mode in search_options else 0
 
-    active_mode_for_layout = st.session_state.get("search_mode_radio", current_mode)
-    _, col_mode_wrap, _ = st.columns([1, 1.4, 1] if active_mode_for_layout == "이름 검색" else [1, 2, 1])
-    with col_mode_wrap:
+    _, col_search_main, _ = st.columns([1, 2, 1])
+    with col_search_main:
         search_mode = st.radio(
             "검색 모드 선택",
             options=search_options,
@@ -974,255 +979,276 @@ with tab_search:
             index=default_mode_idx,
             key="search_mode_radio"
         )
-    st.session_state["search_mode_selection"] = search_mode
+        st.session_state["search_mode_selection"] = search_mode
 
-    # 1. 이름 검색 (가운데 정렬, 중제목 제거)
-    if search_mode == "이름 검색":
-        _, col_search_box, _ = st.columns([1, 1.4, 1])
+        _mode_key_map = {
+            "이름 검색": "name",
+            "매체·부서 검색": "media_dept",
+            "매체·이름 검색": "media_name",
+        }
+        _active_mode_key = _mode_key_map.get(search_mode, "name")
+        search_form_slot = st.empty()
 
-        with col_search_box:
-            with st.form(key="realtime_search_form", clear_on_submit=False):
-                col_in, col_btn = st.columns([3, 1], vertical_alignment="bottom")
-                with col_in:
-                    search_name_input = st.text_input(
-                        "기자 이름",
-                        value=st.session_state.get("active_search_name", ""),
-                        label_visibility="collapsed"
-                    )
-                with col_btn:
-                    search_submitted = st.form_submit_button("검색", type="primary", use_container_width=True)
+        with search_form_slot.container(key=f"search_form_wrap_{_active_mode_key}"):
+            # 1. 이름 검색
+            if search_mode == "이름 검색":
+                with st.form(key="realtime_search_form", clear_on_submit=False):
+                    col_in, col_btn = st.columns([4, 1], vertical_alignment="center")
+                    with col_in:
+                        search_name_input = st.text_input(
+                            "기자 이름",
+                            value=st.session_state.get("active_search_name", ""),
+                            placeholder="기자 이름",
+                            label_visibility="collapsed"
+                        )
+                    with col_btn:
+                        search_submitted = st.form_submit_button("검색", type="primary", use_container_width=True)
 
-            if search_submitted:
-                name_clean = search_name_input.strip()
-                if name_clean:
-                    st.session_state["active_search_name"] = name_clean
-                    st.session_state["search_trigger_name"] = True
-                else:
-                    st.warning("검색할 기자 이름을 입력해주세요.")
+                if search_submitted:
+                    name_clean = search_name_input.strip()
+                    if name_clean:
+                        st.session_state["active_search_name"] = name_clean
+                        st.session_state["search_trigger_name"] = True
+                    else:
+                        st.warning("검색할 기자 이름을 입력해주세요.")
 
-        # 검색 진행률(검색률) 및 실시간 온라인 포털 기본 동기화
-        if st.session_state.get("search_trigger_name"):
-            st.session_state["search_trigger_name"] = False
-            target_name = st.session_state.get("active_search_name", "")
-            prog_box = st.empty()
+            # 2. 매체·부서 검색
+            elif search_mode == "매체·부서 검색":
+                with st.form(key="media_dept_search_form", clear_on_submit=False):
+                    fcol1, fcol2, fcol3, fcol_btn = st.columns([3, 3, 3, 1.3], vertical_alignment="center")
+                    with fcol1:
+                        media_input = st.text_input(
+                            "매체명",
+                            value=st.session_state.get("filter_media_val", ""),
+                            placeholder="매체명",
+                            key="f_media",
+                            label_visibility="collapsed"
+                        )
+                    with fcol2:
+                        dept_input = st.text_input(
+                            "부서명",
+                            value=st.session_state.get("filter_dept_val", ""),
+                            placeholder="부서명",
+                            key="f_dept",
+                            label_visibility="collapsed"
+                        )
+                    with fcol3:
+                        rank_input = st.text_input(
+                            "직급명",
+                            value=st.session_state.get("filter_rank_val", ""),
+                            placeholder="직급명",
+                            key="f_rank",
+                            label_visibility="collapsed"
+                        )
+                    with fcol_btn:
+                        filter_submitted = st.form_submit_button("검색", type="primary", use_container_width=True)
 
-            def sync_name_online():
-                nid = get_secret("naver_client_id", "")
-                nsec = get_secret("naver_client_secret", "")
-                parsed = parse_composite_search_query(target_name)
-                sync_target = parsed["name"] if parsed.get("name") else target_name
-                OnlineNewsTracker.track_reporter_online(
-                    reporter_name=sync_target,
-                    client_id=nid,
-                    client_secret=nsec,
-                    full_history=False
-                )
+                if filter_submitted:
+                    m_clean = media_input.strip()
+                    d_clean = dept_input.strip()
+                    r_clean = rank_input.strip()
 
-            def calc_count_name():
-                parsed = parse_composite_search_query(target_name)
-                if parsed["media"] or parsed["dept"] or parsed["rank"]:
-                    p_m, p_d, p_r, p_n = parsed["media"], parsed["dept"], parsed["rank"], parsed["name"]
-                    return len(db.search_records(media=p_m, dept=p_d, rank=p_r, name=p_n))
-                else:
-                    return len(db.search_records(name=target_name))
+                    # '뉴스1 건설부동산'을 매체명 칸에 한 번에 입력한 경우 자동 분리 (단, '시장경제신문' 등 매체 접미사는 분리하지 않음)
+                    _media_sfx_words = {"신문", "신문사", "일보", "일보사", "방송", "방송사", "미디어", "미디어그룹", "뉴스", "닷컴", "사"}
+                    if m_clean and not d_clean:
+                        for km in sorted(KNOWN_MEDIA_NAMES, key=len, reverse=True):
+                            if m_clean.startswith(km) and len(m_clean) > len(km):
+                                remainder = m_clean[len(km):].strip()
+                                if remainder and remainder not in _media_sfx_words:
+                                    m_clean = km
+                                    d_clean = remainder
+                                    break
+                        if not d_clean and " " in m_clean:
+                            parts = m_clean.split(None, 1)
+                            if any(is_same_media_company(parts[0], km) for km in KNOWN_MEDIA_NAMES) or parts[0] in KNOWN_MEDIA_NAMES:
+                                m_clean = parts[0]
+                                d_clean = parts[1]
 
-            display_search_progress(
-                target_desc=target_name,
-                placeholder=prog_box,
-                online_sync_fn=sync_name_online,
-                count_calc_fn=calc_count_name
-            )
+                    if d_clean and not m_clean:
+                        if any(is_same_media_company(d_clean, km) for km in KNOWN_MEDIA_NAMES) or d_clean in KNOWN_MEDIA_NAMES:
+                            m_clean, d_clean = d_clean, ""
+                    elif d_clean and m_clean:
+                        if any(is_same_media_company(d_clean, km) for km in KNOWN_MEDIA_NAMES) and not any(is_same_media_company(m_clean, km) for km in KNOWN_MEDIA_NAMES):
+                            m_clean, d_clean = d_clean, m_clean
 
-    # 2. 매체·부서 검색 (가운데 정렬, 50% 폭)
-    elif search_mode == "매체·부서 검색":
-        _, col_form_half, _ = st.columns([1, 2, 1])
-
-        with col_form_half:
-            with st.form(key="media_dept_search_form", clear_on_submit=False):
-                fcol1, fcol2, fcol3, fcol_btn = st.columns([3, 3, 3, 1.2], vertical_alignment="bottom")
-                with fcol1:
-                    media_input = st.text_input("매체명", value=st.session_state.get("filter_media_val", ""), key="f_media")
-                with fcol2:
-                    dept_input = st.text_input("부서명", value=st.session_state.get("filter_dept_val", ""), key="f_dept")
-                with fcol3:
-                    rank_input = st.text_input("직급명", value=st.session_state.get("filter_rank_val", ""), key="f_rank")
-                with fcol_btn:
-                    filter_submitted = st.form_submit_button("검색", type="primary", use_container_width=True)
-
-            if filter_submitted:
-                m_clean = media_input.strip()
-                d_clean = dept_input.strip()
-                r_clean = rank_input.strip()
-
-                # '뉴스1 건설부동산'을 매체명 칸에 한 번에 입력한 경우 자동 분리 (단, '시장경제신문' 등 매체 접미사는 분리하지 않음)
-                _media_sfx_words = {"신문", "신문사", "일보", "일보사", "방송", "방송사", "미디어", "미디어그룹", "뉴스", "닷컴", "사"}
-                if m_clean and not d_clean:
-                    for km in sorted(KNOWN_MEDIA_NAMES, key=len, reverse=True):
-                        if m_clean.startswith(km) and len(m_clean) > len(km):
-                            remainder = m_clean[len(km):].strip()
-                            if remainder and remainder not in _media_sfx_words:
-                                m_clean = km
-                                d_clean = remainder
+                    # 부서명 또는 매체명에서 직급이 섞여 입력된 경우(예: '건설부동산 부장', '이데일리 대표이사') 자동 분리
+                    _rank_split_terms = ["대표이사", "논설위원", "전문기자", "본부장", "부국장", "부사장", "사장", "국장", "부장", "차장", "팀장", "위원", "대표", "이사", "상무", "전무", "기자"]
+                    if d_clean and not r_clean:
+                        for rk in _rank_split_terms:
+                            if rk in d_clean:
+                                r_clean = rk
+                                d_clean = d_clean.replace(rk, "").strip()
                                 break
-                    if not d_clean and " " in m_clean:
-                        parts = m_clean.split(None, 1)
-                        if any(is_same_media_company(parts[0], km) for km in KNOWN_MEDIA_NAMES) or parts[0] in KNOWN_MEDIA_NAMES:
-                            m_clean = parts[0]
-                            d_clean = parts[1]
+                    if m_clean and not r_clean:
+                        for rk in _rank_split_terms:
+                            if rk in m_clean:
+                                r_clean = rk
+                                m_clean = m_clean.replace(rk, "").strip()
+                                break
 
-                if d_clean and not m_clean:
-                    if any(is_same_media_company(d_clean, km) for km in KNOWN_MEDIA_NAMES) or d_clean in KNOWN_MEDIA_NAMES:
-                        m_clean, d_clean = d_clean, ""
-                elif d_clean and m_clean:
-                    if any(is_same_media_company(d_clean, km) for km in KNOWN_MEDIA_NAMES) and not any(is_same_media_company(m_clean, km) for km in KNOWN_MEDIA_NAMES):
-                        m_clean, d_clean = d_clean, m_clean
+                    st.session_state["filter_media_val"] = m_clean
+                    st.session_state["filter_dept_val"] = d_clean
+                    st.session_state["filter_rank_val"] = r_clean
+                    st.session_state["deep_search_media"] = True
 
-                # 부서명 또는 매체명에서 직급이 섞여 입력된 경우(예: '건설부동산 부장', '이데일리 대표이사') 자동 분리
-                _rank_split_terms = ["대표이사", "논설위원", "전문기자", "본부장", "부국장", "부사장", "사장", "국장", "부장", "차장", "팀장", "위원", "대표", "이사", "상무", "전무", "기자"]
-                if d_clean and not r_clean:
-                    for rk in _rank_split_terms:
-                        if rk in d_clean:
-                            r_clean = rk
-                            d_clean = d_clean.replace(rk, "").strip()
-                            break
-                if m_clean and not r_clean:
-                    for rk in _rank_split_terms:
-                        if rk in m_clean:
-                            r_clean = rk
-                            m_clean = m_clean.replace(rk, "").strip()
-                            break
+                    if m_clean or d_clean or r_clean:
+                        st.session_state["search_trigger_media"] = True
+                    else:
+                        st.warning("매체명, 부서명 또는 직급명을 입력해주세요.")
 
-                st.session_state["filter_media_val"] = m_clean
-                st.session_state["filter_dept_val"] = d_clean
-                st.session_state["filter_rank_val"] = r_clean
-                st.session_state["deep_search_media"] = True
+            # 3. 매체·이름 검색
+            elif search_mode == "매체·이름 검색":
+                with st.form(key="media_name_search_form", clear_on_submit=False):
+                    mn_col1, mn_col2, mn_btn = st.columns([3, 3, 1.3], vertical_alignment="center")
+                    with mn_col1:
+                        mn_media_input = st.text_input(
+                            "매체명",
+                            value=st.session_state.get("filter_mn_media_val", ""),
+                            placeholder="매체명",
+                            key="mn_media",
+                            label_visibility="collapsed"
+                        )
+                    with mn_col2:
+                        mn_name_input = st.text_input(
+                            "기자 이름",
+                            value=st.session_state.get("filter_mn_name_val", ""),
+                            placeholder="기자 이름",
+                            key="mn_name",
+                            label_visibility="collapsed"
+                        )
+                    with mn_btn:
+                        mn_submitted = st.form_submit_button("검색", type="primary", use_container_width=True)
 
-                if m_clean or d_clean or r_clean:
-                    st.session_state["search_trigger_media"] = True
-                else:
-                    st.warning("매체명, 부서명 또는 직급명을 입력해주세요.")
+                if mn_submitted:
+                    m_clean = mn_media_input.strip()
+                    n_clean = mn_name_input.strip()
+                    d_clean = ""
+                    r_clean = ""
 
-        # 검색 진행률(검색률) 및 실시간 온라인 포털 기본 동기화
-        if st.session_state.get("search_trigger_media"):
-            st.session_state["search_trigger_media"] = False
-            m_val = st.session_state.get("filter_media_val", "")
-            d_val = st.session_state.get("filter_dept_val", "")
-            r_val = st.session_state.get("filter_rank_val", "")
-            kw_display = " ".join(filter(None, [m_val, d_val, r_val]))
-
-            prog_box = st.empty()
-
-            def sync_media_dept_online():
-                nid = get_secret("naver_client_id", "")
-                nsec = get_secret("naver_client_secret", "")
-                OnlineNewsTracker.track_media_dept_online(
-                    media=m_val,
-                    dept=d_val,
-                    rank=r_val,
-                    client_id=nid,
-                    client_secret=nsec,
-                    full_history=False
-                )
-
-            def calc_count_media_dept():
-                return len(db.search_records(media=m_val, dept=d_val, rank=r_val))
-
-            display_search_progress(
-                target_desc=kw_display,
-                placeholder=prog_box,
-                online_sync_fn=sync_media_dept_online,
-                count_calc_fn=calc_count_media_dept
-            )
-
-    # 3. 매체·이름 검색 (가운데 정렬, 50% 폭)
-    elif search_mode == "매체·이름 검색":
-        _, col_form_half, _ = st.columns([1, 2, 1])
-
-        with col_form_half:
-            with st.form(key="media_name_search_form", clear_on_submit=False):
-                mn_col1, mn_col2, mn_btn = st.columns([3, 3, 1.2], vertical_alignment="bottom")
-                with mn_col1:
-                    mn_media_input = st.text_input(
-                        "매체명", 
-                        value=st.session_state.get("filter_mn_media_val", ""), 
-                        key="mn_media"
-                    )
-                with mn_col2:
-                    mn_name_input = st.text_input(
-                        "기자 이름", 
-                        value=st.session_state.get("filter_mn_name_val", ""), 
-                        key="mn_name"
-                    )
-                with mn_btn:
-                    mn_submitted = st.form_submit_button("검색", type="primary", use_container_width=True)
-
-            if mn_submitted:
-                m_clean = mn_media_input.strip()
-                n_clean = mn_name_input.strip()
-                d_clean = ""
-                r_clean = ""
-
-                # 두 칸(매체명, 기자 이름)을 모두 입력한 경우 사용자가 지정한 기자 이름을 절대 덮어쓰지 않고 개별 정제만 수행
-                if m_clean and n_clean:
-                    # 역할 반전(이름 칸에 매체명, 매체명 칸에 기자 이름 입력) 교정
-                    if is_media_organization(n_clean) and not is_media_organization(m_clean):
-                        m_clean, n_clean = n_clean, m_clean
-                    n_clean = clean_search_name(n_clean)
-                else:
-                    # 한 칸에만 복합 검색어를 입력한 경우에만 지능형 자동 분리 적용
-                    combined_query = f"{m_clean} {n_clean}".strip()
-                    parsed = parse_composite_search_query(combined_query)
-                    if parsed.get("media") or parsed.get("name") or parsed.get("dept") or parsed.get("rank"):
-                        m_clean = parsed.get("media", "") or m_clean
-                        n_clean = parsed.get("name", "") or n_clean
-                        d_clean = parsed.get("dept", "")
-                        r_clean = parsed.get("rank", "")
-                    if n_clean:
+                    # 두 칸(매체명, 기자 이름)을 모두 입력한 경우 사용자가 지정한 기자 이름을 절대 덮어쓰지 않고 개별 정제만 수행
+                    if m_clean and n_clean:
+                        # 역할 반전(이름 칸에 매체명, 매체명 칸에 기자 이름 입력) 교정
+                        if is_media_organization(n_clean) and not is_media_organization(m_clean):
+                            m_clean, n_clean = n_clean, m_clean
                         n_clean = clean_search_name(n_clean)
-                    if m_clean and not n_clean:
-                        if not is_media_organization(m_clean) and re.fullmatch(r"[가-힣]{2,4}", m_clean):
-                            m_clean, n_clean = "", m_clean
+                    else:
+                        # 한 칸에만 복합 검색어를 입력한 경우에만 지능형 자동 분리 적용
+                        combined_query = f"{m_clean} {n_clean}".strip()
+                        parsed = parse_composite_search_query(combined_query)
+                        if parsed.get("media") or parsed.get("name") or parsed.get("dept") or parsed.get("rank"):
+                            m_clean = parsed.get("media", "") or m_clean
+                            n_clean = parsed.get("name", "") or n_clean
+                            d_clean = parsed.get("dept", "")
+                            r_clean = parsed.get("rank", "")
+                        if n_clean:
+                            n_clean = clean_search_name(n_clean)
+                        if m_clean and not n_clean:
+                            if not is_media_organization(m_clean) and re.fullmatch(r"[가-힣]{2,4}", m_clean):
+                                m_clean, n_clean = "", m_clean
 
-                st.session_state["filter_mn_media_val"] = m_clean
-                st.session_state["filter_mn_name_val"] = n_clean
-                st.session_state["filter_mn_dept_val"] = d_clean
-                st.session_state["filter_mn_rank_val"] = r_clean
-                st.session_state["deep_search_mn"] = True
+                    st.session_state["filter_mn_media_val"] = m_clean
+                    st.session_state["filter_mn_name_val"] = n_clean
+                    st.session_state["filter_mn_dept_val"] = d_clean
+                    st.session_state["filter_mn_rank_val"] = r_clean
+                    st.session_state["deep_search_mn"] = True
 
-                if m_clean or n_clean:
-                    st.session_state["search_trigger_mn"] = True
-                else:
-                    st.warning("매체명 또는 기자 이름을 입력해주세요.")
+                    if m_clean or n_clean:
+                        st.session_state["search_trigger_mn"] = True
+                    else:
+                        st.warning("매체명 또는 기자 이름을 입력해주세요.")
 
-        # 검색 진행률(검색률) 및 실시간 온라인 포털 기본 동기화
-        if st.session_state.get("search_trigger_mn"):
-            st.session_state["search_trigger_mn"] = False
-            m_val = st.session_state.get("filter_mn_media_val", "")
-            n_val = st.session_state.get("filter_mn_name_val", "")
-            kw_display = " ".join(filter(None, [m_val, n_val]))
+    # 검색 진행률(검색률) 및 실시간 온라인 포털 기본 동기화 (모드별 실행)
+    if search_mode == "이름 검색" and st.session_state.get("search_trigger_name"):
+        st.session_state["search_trigger_name"] = False
+        target_name = st.session_state.get("active_search_name", "")
+        prog_box = st.empty()
 
-            prog_box = st.empty()
-
-            def sync_media_name_online():
-                nid = get_secret("naver_client_id", "")
-                nsec = get_secret("naver_client_secret", "")
-                OnlineNewsTracker.track_media_name_online(
-                    media=m_val,
-                    name=n_val,
-                    client_id=nid,
-                    client_secret=nsec,
-                    full_history=False
-                )
-
-            def calc_count_media_name():
-                return len(db.search_records(media=m_val, name=n_val))
-
-            display_search_progress(
-                target_desc=kw_display,
-                placeholder=prog_box,
-                online_sync_fn=sync_media_name_online,
-                count_calc_fn=calc_count_media_name
+        def sync_name_online():
+            nid = get_secret("naver_client_id", "")
+            nsec = get_secret("naver_client_secret", "")
+            parsed = parse_composite_search_query(target_name)
+            sync_target = parsed["name"] if parsed.get("name") else target_name
+            OnlineNewsTracker.track_reporter_online(
+                reporter_name=sync_target,
+                client_id=nid,
+                client_secret=nsec,
+                full_history=False
             )
+
+        def calc_count_name():
+            parsed = parse_composite_search_query(target_name)
+            if parsed["media"] or parsed["dept"] or parsed["rank"]:
+                p_m, p_d, p_r, p_n = parsed["media"], parsed["dept"], parsed["rank"], parsed["name"]
+                return len(db.search_records(media=p_m, dept=p_d, rank=p_r, name=p_n))
+            else:
+                return len(db.search_records(name=target_name))
+
+        display_search_progress(
+            target_desc=target_name,
+            placeholder=prog_box,
+            online_sync_fn=sync_name_online,
+            count_calc_fn=calc_count_name
+        )
+
+    elif search_mode == "매체·부서 검색" and st.session_state.get("search_trigger_media"):
+        st.session_state["search_trigger_media"] = False
+        m_val = st.session_state.get("filter_media_val", "")
+        d_val = st.session_state.get("filter_dept_val", "")
+        r_val = st.session_state.get("filter_rank_val", "")
+        kw_display = " ".join(filter(None, [m_val, d_val, r_val]))
+
+        prog_box = st.empty()
+
+        def sync_media_dept_online():
+            nid = get_secret("naver_client_id", "")
+            nsec = get_secret("naver_client_secret", "")
+            OnlineNewsTracker.track_media_dept_online(
+                media=m_val,
+                dept=d_val,
+                rank=r_val,
+                client_id=nid,
+                client_secret=nsec,
+                full_history=False
+            )
+
+        def calc_count_media_dept():
+            return len(db.search_records(media=m_val, dept=d_val, rank=r_val))
+
+        display_search_progress(
+            target_desc=kw_display,
+            placeholder=prog_box,
+            online_sync_fn=sync_media_dept_online,
+            count_calc_fn=calc_count_media_dept
+        )
+
+    elif search_mode == "매체·이름 검색" and st.session_state.get("search_trigger_mn"):
+        st.session_state["search_trigger_mn"] = False
+        m_val = st.session_state.get("filter_mn_media_val", "")
+        n_val = st.session_state.get("filter_mn_name_val", "")
+        kw_display = " ".join(filter(None, [m_val, n_val]))
+
+        prog_box = st.empty()
+
+        def sync_media_name_online():
+            nid = get_secret("naver_client_id", "")
+            nsec = get_secret("naver_client_secret", "")
+            OnlineNewsTracker.track_media_name_online(
+                media=m_val,
+                name=n_val,
+                client_id=nid,
+                client_secret=nsec,
+                full_history=False
+            )
+
+        def calc_count_media_name():
+            return len(db.search_records(media=m_val, name=n_val))
+
+        display_search_progress(
+            target_desc=kw_display,
+            placeholder=prog_box,
+            online_sync_fn=sync_media_name_online,
+            count_calc_fn=calc_count_media_name
+        )
 
     selected_reporter_id = None
 
