@@ -496,25 +496,49 @@ st.markdown("""
         align-items: flex-end !important;
     }
     div[data-testid="stForm"] div[data-testid="stTextInput"],
-    div[data-testid="stTextInput"] {
+    div[data-testid="stTextInput"],
+    div[data-testid="stDateInput"] {
         margin-bottom: 0 !important;
+    }
+    div[data-testid="stTextInput"] > div[data-baseweb="input"],
+    div[data-testid="stDateInput"] > div[data-baseweb="input"] {
+        height: 42px !important;
+        min-height: 42px !important;
+        max-height: 42px !important;
+        border-radius: 8px !important;
+        box-sizing: border-box !important;
+        align-items: center !important;
+    }
+    div[data-testid="stTextInput"] div[data-baseweb="base-input"],
+    div[data-testid="stDateInput"] div[data-baseweb="base-input"] {
+        height: 40px !important;
+        min-height: 40px !important;
+        box-sizing: border-box !important;
     }
     div[data-testid="stTextInput"] input,
     div[data-testid="stDateInput"] input {
-        height: 42px !important;
+        height: 40px !important;
+        min-height: 40px !important;
+        line-height: 40px !important;
+        padding-top: 0 !important;
+        padding-bottom: 0 !important;
+        box-sizing: border-box !important;
     }
     div[data-testid="stSelectbox"] > div > div {
         min-height: 42px !important;
     }
-    /* 3번 업로드 탭: 우측 상단 컴팩트 Upload 버튼 스타일 */
+    /* 3번 업로드 탭: 우측 상단 컴팩트 Upload 버튼 스타일 (입력칸과 42px 높이·수평 레벨 완벽 일치) */
     div[data-testid="stFileUploader"] {
-        margin-bottom: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
     }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] {
         background-color: transparent !important;
         border: none !important;
         padding: 0 !important;
-        min-height: 0 !important;
+        margin: 0 !important;
+        height: 42px !important;
+        min-height: 42px !important;
         display: flex !important;
         justify-content: flex-end !important;
         align-items: center !important;
@@ -526,10 +550,13 @@ st.markdown("""
         background-color: #FFFFFF !important;
         color: #334155 !important;
         border: 1px solid #CBD5E1 !important;
-        border-radius: 10px !important;
+        border-radius: 8px !important;
         padding: 0 18px !important;
-        height: 40px !important;
-        min-height: 40px !important;
+        height: 42px !important;
+        min-height: 42px !important;
+        max-height: 42px !important;
+        box-sizing: border-box !important;
+        margin: 0 !important;
         font-size: 0 !important;
         display: inline-flex !important;
         align-items: center !important;
@@ -3144,8 +3171,8 @@ with tab_upload:
     # 입력 영역 전체를 가로 50% 폭으로 가운데 정렬 배치
     _, up_form_col, _ = st.columns([1, 2, 1])
     with up_form_col:
-        # Row 1: 언론사명 · 발령일자 · 발령구분 (간결한 1행 배치)
-        up_c1, up_c2, up_c3 = st.columns([1.3, 1.0, 1.0])
+        # Row 1: 언론사명 · 발령일자 · (여백) · Upload 버튼 (동일 42px 높이·수평 정렬)
+        up_c1, up_c2, _, up_c3 = st.columns([1.85, 1.4, 0.75, 0.85], vertical_alignment="center")
         with up_c1:
             up_media_default = st.text_input(
                 "언론사명",
@@ -3162,29 +3189,6 @@ with tab_upload:
                 label_visibility="collapsed",
             )
         with up_c3:
-            up_action_selected = st.selectbox(
-                "발령구분",
-                options=["전보", "전보·보직", "보직", "승진", "신규", "배치", "복직", "발령"],
-                index=None,
-                placeholder="발령구분",
-                key="input_up_action_default",
-                label_visibility="collapsed",
-            )
-        up_action_default = up_action_selected or "전보"
-
-        use_doc_date = st.checkbox(
-            "문서 본문에 시행일/발령일자가 있으면 자동 인식 일자 우선 적용",
-            value=False,
-            key="chk_up_auto_date",
-        )
-
-        # Row 2: 좌측 'DB업로드' + 우측 컴팩트 'Upload' 버튼
-        hdr_l, hdr_r = st.columns([3.0, 1.0], vertical_alignment="bottom")
-        with hdr_l:
-            render_html(
-                '<div style="font-size: 1.25rem; font-weight: 800; color: #0F172A; line-height: 1.2; padding-bottom: 4px;">DB업로드</div>'
-            )
-        with hdr_r:
             uploaded_files = st.file_uploader(
                 "Upload",
                 type=["png", "jpg", "jpeg", "webp", "bmp", "pdf", "txt", "csv", "xlsx", "xls"],
@@ -3193,10 +3197,13 @@ with tab_upload:
                 label_visibility="collapsed",
             )
 
-        # Row 3: 텍스트 입력 박스 (50% 폭 맞춤)
+        up_action_default = "전보"
+        use_doc_date = False
+
+        # Row 2: 텍스트 입력 박스 (50% 폭 맞춤)
         pasted_text = st.text_area(
             "DB업로드 원문 입력",
-            height=220,
+            height=240,
             placeholder="",
             key="up_pasted_text",
             label_visibility="collapsed",
@@ -3218,6 +3225,7 @@ with tab_upload:
         effective_gh_token = (get_secret("GITHUB_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip()
         sync_to_gh = bool(effective_gh_token)
 
+        # Row 3: 데이터 자동 추출 및 미리보기 버튼
         btn_extract = st.button(
             "데이터 자동 추출 및 미리보기",
             type="primary",
