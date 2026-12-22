@@ -133,40 +133,47 @@ st.markdown("""
         max-width: 1400px;
     }
 
-    /* 카드 컨테이너 */
+    /* 카드 컨테이너 (슬림 세로폭 및 고가독성 타이포그래피) */
     .metric-card {
         background: #FFFFFF;
         border: 1px solid #E2E8F0;
-        border-radius: 14px;
-        padding: 20px 24px;
-        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
-        margin-bottom: 16px;
+        border-radius: 10px;
+        padding: 12px 16px;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+        margin-bottom: 8px;
+        min-height: 84px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        box-sizing: border-box;
         transition: transform 0.15s ease, box-shadow 0.15s ease;
     }
     .metric-card:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+        transform: translateY(-1px);
+        box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
     }
     
     .metric-label {
-        color: #64748B;
-        font-size: 0.85rem;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        margin-bottom: 6px;
+        color: #475569;
+        font-size: 0.8rem;
+        font-weight: 700;
+        letter-spacing: 0.01em;
+        line-height: 1.25;
+        margin-bottom: 4px;
     }
     .metric-value {
         color: #0F172A;
-        font-size: 1.85rem;
-        font-weight: 700;
-        line-height: 1.2;
+        font-size: 1.35rem;
+        font-weight: 800;
+        line-height: 1.25;
+        letter-spacing: -0.02em;
     }
     .metric-sub {
-        color: #10B981;
-        font-size: 0.8rem;
-        font-weight: 500;
-        margin-top: 6px;
+        color: #047857;
+        font-size: 0.78rem;
+        font-weight: 600;
+        line-height: 1.3;
+        margin-top: 3px;
     }
 
     /* 프로필 요약 카드 */
@@ -2862,13 +2869,13 @@ with tab_search:
 # TAB 2: 인사 모니터링
 # =========================================================================
 with tab_monitoring:
-    # 상단 컨트롤 바 (일자 선택, 검색창, 실시간 수집 버튼)
-    m_col_date, m_col_search, m_col_btn = st.columns([1.2, 1.8, 1.2], vertical_alignment="bottom")
+    # 상단 컨트롤 바 (일자 선택, 검색창, 실시간 수집 버튼 — 라벨 제거 및 42px 수평 정렬)
+    m_col_date, m_col_search, m_col_btn = st.columns([1.2, 1.8, 1.2], vertical_alignment="center")
     with m_col_date:
         today_date = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=9)).date()
-        selected_date = st.date_input("모니터링 일자", value=today_date, max_value=today_date)
+        selected_date = st.date_input("모니터링 일자", value=today_date, max_value=today_date, label_visibility="collapsed")
     with m_col_search:
-        filter_kw = st.text_input("인사 소식 내 검색", placeholder="언론사명, 기자명, 부서명 검색", label_visibility="visible")
+        filter_kw = st.text_input("인사 소식 내 검색", placeholder="언론사명, 기자명, 부서명 검색", label_visibility="collapsed")
     with m_col_btn:
         if st.button("당일 인사 실시간 수집 및 새로고침", use_container_width=True, type="primary"):
             with st.spinner("온라인 포털에서 당일 및 최신 [인사]/<인사> 기사 전문을 실시간 수집 및 분석 중..."):
@@ -2971,7 +2978,7 @@ with tab_monitoring:
         render_html(f"""
         <div class="metric-card">
             <div class="metric-label">모니터링 기준 일자</div>
-            <div class="metric-value" style="font-size:1.4rem;">{date_display_text}</div>
+            <div class="metric-value">{date_display_text}</div>
             <div class="metric-sub">공식 인사 기사 모니터링</div>
         </div>
         """)
@@ -2999,8 +3006,6 @@ with tab_monitoring:
             <div class="metric-sub">최근 매체 이동 감지</div>
         </div>
         """)
-
-    st.markdown("<br>", unsafe_allow_html=True)
 
     if is_showing_fallback and not filter_kw.strip():
         st.info(f"{date_str} 일자의 공식 [인사]/<인사> 기사가 아직 수집되지 않아 가장 최근 수집된 인사 소식을 표시하고 있습니다. 실시간 기사를 확인하시려면 상단 '당일 인사 실시간 수집 및 새로고침' 버튼을 눌러주세요.")
