@@ -534,12 +534,17 @@ st.markdown("""
     div[data-testid="stSelectbox"] > div > div {
         min-height: 42px !important;
     }
-    /* 3번 업로드 탭: 우측 상단 컴팩트 Upload 버튼 스타일 (입력칸과 42px 높이·수평 레벨 완벽 일치) */
+    /* 3번 업로드 탭: 우측 상단 컴팩트 Upload 버튼 스타일 (입력칸과 42px 높이·우측 끝선 완벽 일치) */
     div[data-testid="stFileUploader"] {
+        width: 100% !important;
         margin: 0 !important;
         padding: 0 !important;
     }
+    div[data-testid="stFileUploader"] > div {
+        width: 100% !important;
+    }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] {
+        width: 100% !important;
         background-color: transparent !important;
         border: none !important;
         padding: 0 !important;
@@ -549,6 +554,14 @@ st.markdown("""
         display: flex !important;
         justify-content: flex-end !important;
         align-items: center !important;
+    }
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > span,
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > div {
+        margin-left: auto !important;
+        margin-right: 0 !important;
+        padding-right: 0 !important;
+        display: flex !important;
+        justify-content: flex-end !important;
     }
     div[data-testid="stFileUploaderDropzoneInstructions"] {
         display: none !important;
@@ -563,7 +576,7 @@ st.markdown("""
         min-height: 42px !important;
         max-height: 42px !important;
         box-sizing: border-box !important;
-        margin: 0 !important;
+        margin: 0 0 0 auto !important;
         font-size: 0 !important;
         display: inline-flex !important;
         align-items: center !important;
