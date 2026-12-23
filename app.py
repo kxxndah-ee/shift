@@ -618,15 +618,11 @@ st.markdown("""
     div[data-testid="stFileUploader"] small {
         display: none !important;
     }
-    /* 1번 검색 탭: 중앙 50% 폭 컨테이너 및 모드 전환 시 이전 컬럼/위젯 잔상 즉시 숨김 */
+    /* 1번 검색 탭: 중앙 50% 폭 컨테이너 */
     .st-key-search_center_box {
         max-width: 720px !important;
         width: 100% !important;
         margin: 0 auto !important;
-    }
-    .st-key-search_center_box div[data-testid="stForm"]:has([data-stale="false"]) div[data-testid="stColumn"]:has(> div > div[data-stale="true"]),
-    .st-key-search_center_box div[data-testid="stForm"]:has([data-stale="false"]) [data-stale="true"] {
-        display: none !important;
     }
     div[data-testid="stFormSubmitButton"],
     div.stButton {
@@ -990,72 +986,90 @@ with tab_search:
         )
         st.session_state["search_mode_selection"] = search_mode
 
-        _mode_key_map = {
-            "이름 검색": "name",
-            "매체·부서 검색": "media_dept",
-            "매체·이름 검색": "media_name",
-        }
-        _active_mode_key = _mode_key_map.get(search_mode, "name")
+        # 모드별 독립 슬롯(비중첩 1단 컬럼)으로 전환 시 위젯 잔상 및 입력칸 누락 원천 방지
+        slot_name = st.empty()
+        slot_media_dept = st.empty()
+        slot_media_name = st.empty()
 
-        # 단일 st.form + 고정 우측 '검색' 버튼 구조로 모드 전환 시 흐린 버튼 잔상 원천 차단
-        with st.form(key="unified_search_form", clear_on_submit=False):
-            c_inputs, c_submit = st.columns([4.6, 1.0], vertical_alignment="center")
-            with c_inputs:
-                with st.container(key=f"search_inputs_{_active_mode_key}"):
-                    if search_mode == "이름 검색":
-                        search_name_input = st.text_input(
-                            "기자 이름",
-                            value=st.session_state.get("active_search_name", ""),
-                            placeholder="기자 이름",
-                            key="input_name_only",
-                            label_visibility="collapsed"
-                        )
-                    elif search_mode == "매체·부서 검색":
-                        fcol1, fcol2, fcol3 = st.columns(3, vertical_alignment="center")
-                        with fcol1:
-                            media_input = st.text_input(
-                                "매체명",
-                                value=st.session_state.get("filter_media_val", ""),
-                                placeholder="매체명",
-                                key="f_media",
-                                label_visibility="collapsed"
-                            )
-                        with fcol2:
-                            dept_input = st.text_input(
-                                "부서명",
-                                value=st.session_state.get("filter_dept_val", ""),
-                                placeholder="부서명",
-                                key="f_dept",
-                                label_visibility="collapsed"
-                            )
-                        with fcol3:
-                            rank_input = st.text_input(
-                                "직급명",
-                                value=st.session_state.get("filter_rank_val", ""),
-                                placeholder="직급명",
-                                key="f_rank",
-                                label_visibility="collapsed"
-                            )
-                    elif search_mode == "매체·이름 검색":
-                        mn_col1, mn_col2 = st.columns(2, vertical_alignment="center")
-                        with mn_col1:
-                            mn_media_input = st.text_input(
-                                "매체명",
-                                value=st.session_state.get("filter_mn_media_val", ""),
-                                placeholder="매체명",
-                                key="mn_media",
-                                label_visibility="collapsed"
-                            )
-                        with mn_col2:
-                            mn_name_input = st.text_input(
-                                "기자 이름",
-                                value=st.session_state.get("filter_mn_name_val", ""),
-                                placeholder="기자 이름",
-                                key="mn_name",
-                                label_visibility="collapsed"
-                            )
-            with c_submit:
-                unified_submitted = st.form_submit_button("검색", type="primary", use_container_width=True)
+        unified_submitted = False
+        search_name_input = ""
+        media_input = ""
+        dept_input = ""
+        rank_input = ""
+        mn_media_input = ""
+        mn_name_input = ""
+
+        if search_mode == "이름 검색":
+            slot_media_dept.empty()
+            slot_media_name.empty()
+            with slot_name.form(key="realtime_search_form", clear_on_submit=False):
+                col_in, col_btn = st.columns([4.6, 1.0], vertical_alignment="center")
+                with col_in:
+                    search_name_input = st.text_input(
+                        "기자 이름",
+                        value=st.session_state.get("active_search_name", ""),
+                        placeholder="기자 이름",
+                        key="input_name_only",
+                        label_visibility="collapsed"
+                    )
+                with col_btn:
+                    unified_submitted = st.form_submit_button("검색", type="primary", use_container_width=True)
+
+        elif search_mode == "매체·부서 검색":
+            slot_name.empty()
+            slot_media_name.empty()
+            with slot_media_dept.form(key="media_dept_search_form", clear_on_submit=False):
+                fcol1, fcol2, fcol3, fcol_btn = st.columns([2.2, 2.2, 2.2, 1.4], vertical_alignment="center")
+                with fcol1:
+                    media_input = st.text_input(
+                        "매체명",
+                        value=st.session_state.get("filter_media_val", ""),
+                        placeholder="매체명",
+                        key="f_media",
+                        label_visibility="collapsed"
+                    )
+                with fcol2:
+                    dept_input = st.text_input(
+                        "부서명",
+                        value=st.session_state.get("filter_dept_val", ""),
+                        placeholder="부서명",
+                        key="f_dept",
+                        label_visibility="collapsed"
+                    )
+                with fcol3:
+                    rank_input = st.text_input(
+                        "직급명",
+                        value=st.session_state.get("filter_rank_val", ""),
+                        placeholder="직급명",
+                        key="f_rank",
+                        label_visibility="collapsed"
+                    )
+                with fcol_btn:
+                    unified_submitted = st.form_submit_button("검색", type="primary", use_container_width=True)
+
+        elif search_mode == "매체·이름 검색":
+            slot_name.empty()
+            slot_media_dept.empty()
+            with slot_media_name.form(key="media_name_search_form", clear_on_submit=False):
+                mn_col1, mn_col2, mn_btn = st.columns([3.0, 3.0, 1.3], vertical_alignment="center")
+                with mn_col1:
+                    mn_media_input = st.text_input(
+                        "매체명",
+                        value=st.session_state.get("filter_mn_media_val", ""),
+                        placeholder="매체명",
+                        key="mn_media",
+                        label_visibility="collapsed"
+                    )
+                with mn_col2:
+                    mn_name_input = st.text_input(
+                        "기자 이름",
+                        value=st.session_state.get("filter_mn_name_val", ""),
+                        placeholder="기자 이름",
+                        key="mn_name",
+                        label_visibility="collapsed"
+                    )
+                with mn_btn:
+                    unified_submitted = st.form_submit_button("검색", type="primary", use_container_width=True)
 
         if unified_submitted:
             if search_mode == "이름 검색":
@@ -3256,9 +3270,9 @@ with tab_upload:
         effective_gh_token = (get_secret("GITHUB_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip()
         sync_to_gh = bool(effective_gh_token)
 
-        # Row 3: 데이터 자동 추출 및 미리보기 버튼
+        # Row 3: 데이터 추출 및 미리보기 버튼
         btn_extract = st.button(
-            "데이터 자동 추출 및 미리보기",
+            "데이터 추출 및 미리보기",
             type="primary",
             use_container_width=True,
             key="btn_up_extract",
