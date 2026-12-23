@@ -1006,9 +1006,9 @@ with tab_search:
                 col_in, col_btn = st.columns([4.6, 1.0], vertical_alignment="center")
                 with col_in:
                     search_name_input = st.text_input(
-                        "기자 이름",
+                        "기자명",
                         value=st.session_state.get("active_search_name", ""),
-                        placeholder="기자 이름",
+                        placeholder="기자명",
                         key="input_name_only",
                         label_visibility="collapsed"
                     )
@@ -1062,9 +1062,9 @@ with tab_search:
                     )
                 with mn_col2:
                     mn_name_input = st.text_input(
-                        "기자 이름",
+                        "기자명",
                         value=st.session_state.get("filter_mn_name_val", ""),
-                        placeholder="기자 이름",
+                        placeholder="기자명",
                         key="mn_name",
                         label_visibility="collapsed"
                     )
