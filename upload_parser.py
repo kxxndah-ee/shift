@@ -82,7 +82,8 @@ NON_NAME_WORDS = {
     "건설", "부동산", "에너지", "글로벌", "정책", "디지털", "콘텐츠", "혁신", "컬처",
     "생활", "미래", "자본", "시장", "중기", "벤처", "테크", "반도체", "바이오",
     "공지사항", "안내", "제목", "작성자", "조회수", "목록", "첨부파일", "인사발령",
-    "조직개편", "부서명", "발령사항", "시행일자",
+    "조직개편", "부서명", "발령사항", "시행일자", "임원", "경영진", "광고", "편집",
+    "마케팅", "독자", "조사", "영상", "사진", "본사", "지사", "센터",
 }
 
 ACTION_HEADERS = {
@@ -137,12 +138,12 @@ def _is_valid_korean_name(token: str) -> bool:
     t = str(token or "").strip()
     if not KOREAN_NAME_RE.match(t):
         return False
-    if t in NON_NAME_WORDS:
+    if t in NON_NAME_WORDS or t in RANK_HIERARCHY or t in COMBINED_ROLE_SUFFIXES:
         return False
     if t.endswith(("부", "국", "실", "팀", "원", "사", "장", "청", "처", "과", "계", "관")) and len(t) >= 3:
         # 흔한 3자 성명 중 예외(예: 서은재, 손현성, 김성용 등)는 위 접미사에 안 걸림.
         # 다만 '정치부', '편집국', '기획실', '금융팀', '본부장' 등은 차단.
-        if t.endswith(("부", "국", "실", "팀", "처", "과", "부장", "차장", "팀장", "국장", "실장")):
+        if t.endswith(("부", "국", "실", "팀", "처", "과", "부장", "차장", "팀장", "국장", "실장", "대우")):
             return False
     return True
 
@@ -167,6 +168,11 @@ def split_dept_and_rank(phrase: str, fallback_rank: str = "") -> Tuple[str, str]
         if inner in RANK_HIERARCHY or any(k in inner for k in ("부장", "차장", "국장", "팀장", "수습", "견습", "대우", "에디터", "겸", "내정")):
             paren_rank = inner
             text = text[:m_paren.start()].strip()
+
+    # 0) 문구 자체가 순수 직급인 경우 (예: '사장', '부사장', '상무', '부국장대우', '부장대우', '국장대우')
+    norm_whole = _normalize_rank_token(text)
+    if norm_whole in RANK_HIERARCHY or norm_whole in COMBINED_ROLE_SUFFIXES:
+        return "", _combine_ranks(norm_whole, paren_rank or fb)
 
     # 1) 공백으로 분리된 마지막 토큰이 직급인 경우
     parts = text.split()
@@ -921,6 +927,7 @@ def parse_personnel_text(
     pub_date = default_date.strip() if default_date.strip() else (detected_date or datetime.date.today().strftime("%Y-%m-%d"))
     cur_media = normalize_media_name(default_media) if default_media.strip() else detect_media_from_text(text)
     cur_action = default_action or "전보"
+    cur_dept = ""
 
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     results: List[Dict[str, str]] = []
@@ -972,11 +979,11 @@ def parse_personnel_text(
                 pub_date = d_ln
                 continue
 
-        # 매체 섹션 헤더 감지: ■ 비즈니스포스트 / ◈한국경제신문 / [인사] 한국일보
+        # 매체 섹션 헤더 감지: ■ 비즈니스포스트 / ◈한국경제신문 / [인사] 한국일보 / [인사] 뉴스웨이
         m_med = re.match(r"^(?:■|◈|◆|●|\[인사[^\]]*\])\s*([가-힣A-Za-z0-9&·]+(?:\s+[가-힣A-Za-z0-9&·]+)?)\s*$", ln)
         if m_med:
             cand = m_med.group(1).strip()
-            if not any(k in cand for k in ("편집국", "보도국", "보직", "전보", "승진", "조직개편")):
+            if not any(k in cand for k in ("편집국", "보도국", "광고국", "보직", "전보", "승진", "조직개편", "임원")):
                 if not default_media.strip():
                     cur_media = normalize_media_name(cand)
                 else:
@@ -984,13 +991,22 @@ def parse_personnel_text(
                     norm_c = normalize_media_name(cand)
                     if norm_c and norm_c != cur_media and len(cand) >= 2:
                         cur_media = norm_c
+                cur_dept = ""
                 continue
 
         # 발령구분 섹션 헤더 감지: ◎전보, 2. 승진, 3. 신규 보임, [보직]
-        ln_hdr = re.sub(r"^(?:[0-9]+\.\s*|[◎○□\[\]<>]+)", "", ln).rstrip("]").strip()
+        ln_hdr = re.sub(r"^(?:[0-9]+\.\s*|[◎○□◇\[\]<>]+)", "", ln).rstrip("]>").strip()
         if ln_hdr in ACTION_HEADERS:
             cur_action = ACTION_HEADERS[ln_hdr]
             continue
+
+        # 부서/본부 섹션 헤더 감지: ◇ 임원, ◇ 편집국, ◇ 광고국, [편집국], □ 디지털국
+        m_dept_hdr = re.match(r"^(?:◇|□|○|◆|\[|<)\s*([가-힣A-Za-z0-9&·\s]{2,20}?)\s*(?:\]|>)?\s*$", ln)
+        if m_dept_hdr:
+            d_cand = m_dept_hdr.group(1).strip()
+            if d_cand in ("임원", "경영진", "편집국", "보도국", "광고국", "뉴스룸국", "뉴스룸", "논설위원실") or d_cand.endswith(("국", "본부", "부문", "실", "부", "팀", "센터", "단")):
+                cur_dept = d_cand
+                continue
 
         # 스킵해야 할 안내/조직개편 라인
         if ln.startswith(("※", "1.조직개편", "(부 ", "3. 소속", "2. 인사", "공지사항")):
@@ -1051,27 +1067,34 @@ def parse_personnel_text(
                     )
                     continue
 
-            # 포맷 2D: "편집국 정치부장 노경목" / "사회 이호기" / "산업1부 부장 남희헌" (이름이 맨 뒤)
-            m_name_last = re.match(r"^(.+?)\s+([가-힣]{2,4})$", item)
-            if m_name_last and _is_valid_korean_name(m_name_last.group(2)):
-                role_part = m_name_last.group(1).strip()
-                nm = m_name_last.group(2)
-                if "그대로" in role_part:
-                    continue
-                dp, rk = split_dept_and_rank(role_part)
-                if dp:
-                    _add(
-                        {
-                            "pub_date": pub_date,
-                            "media": cur_media,
-                            "name": nm,
-                            "dept": dp,
-                            "rank_title": rk,
-                            "action_type": cur_action,
-                            "note": "",
-                        }
-                    )
-                    continue
+            # 포맷 2D: "편집국 정치부장 노경목" / "사회 이호기" / "부장대우 서승범 신지훈 임재덕 김선민 홍연택 이석희" (직급·부서 뒤 1명 또는 다수 성명)
+            item_tokens = [t.strip(",· ") for t in re.split(r"[\s,·]+", item) if t.strip(",· ")]
+            if len(item_tokens) >= 2:
+                split_idx = len(item_tokens)
+                while split_idx > 1 and _is_valid_korean_name(item_tokens[split_idx - 1]):
+                    split_idx -= 1
+                trailing_names = item_tokens[split_idx:]
+                role_tokens = item_tokens[:split_idx]
+                if trailing_names and role_tokens:
+                    role_part = " ".join(role_tokens).strip()
+                    if "그대로" in role_part:
+                        continue
+                    dp, rk = split_dept_and_rank(role_part)
+                    final_dept = dp or cur_dept
+                    if final_dept or rk != "기자":
+                        for nm in trailing_names:
+                            _add(
+                                {
+                                    "pub_date": pub_date,
+                                    "media": cur_media,
+                                    "name": nm,
+                                    "dept": final_dept or "본사",
+                                    "rank_title": rk,
+                                    "action_type": cur_action,
+                                    "note": "",
+                                }
+                            )
+                        continue
 
     # Pass 3: 위 패스에서 잡히지 않은 일반 기사형 텍스트는 기존 PersonnelRegexParser로 보완
     if not results:
