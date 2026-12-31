@@ -3212,6 +3212,20 @@ with tab_upload:
             st.info(st.session_state["tab3_github_note"])
 
     today_kst_up = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=9)).date()
+    up_ver = st.session_state.get("up_form_reset_ver", 0)
+
+    def _reset_upload_tab():
+        st.session_state["up_form_reset_ver"] = st.session_state.get("up_form_reset_ver", 0) + 1
+        for _k in (
+            "up_media_default",
+            "up_preview_rows",
+            "up_raw_text_buffer",
+            "up_engines_used",
+            "up_warnings",
+            "tab3_save_summary",
+            "tab3_github_note",
+        ):
+            st.session_state.pop(_k, None)
 
     # 입력 영역 전체를 가로 50% 폭으로 가운데 정렬 배치
     _, up_form_col, _ = st.columns([1, 2, 1])
@@ -3223,14 +3237,14 @@ with tab_upload:
                 "언론사명",
                 value=st.session_state.get("up_media_default", ""),
                 placeholder="언론사명",
-                key="input_up_media_default",
+                key=f"input_up_media_default_{up_ver}",
                 label_visibility="collapsed",
             )
         with up_c2:
             up_date_default = st.date_input(
                 "발령일자",
                 value=today_kst_up,
-                key="input_up_date_default",
+                key=f"input_up_date_default_{up_ver}",
                 label_visibility="collapsed",
             )
         with up_c3:
@@ -3238,7 +3252,7 @@ with tab_upload:
                 "Upload",
                 type=["png", "jpg", "jpeg", "webp", "bmp", "pdf", "txt", "csv", "xlsx", "xls"],
                 accept_multiple_files=True,
-                key="up_multi_files",
+                key=f"up_multi_files_{up_ver}",
                 label_visibility="collapsed",
             )
 
@@ -3250,7 +3264,7 @@ with tab_upload:
             "DB업로드 원문 입력",
             height=240,
             placeholder="",
-            key="up_pasted_text",
+            key=f"up_pasted_text_{up_ver}",
             label_visibility="collapsed",
         )
 
@@ -3270,13 +3284,23 @@ with tab_upload:
         effective_gh_token = (get_secret("GITHUB_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip()
         sync_to_gh = bool(effective_gh_token)
 
-        # Row 3: 데이터 추출 및 미리보기 버튼
-        btn_extract = st.button(
-            "데이터 추출 및 미리보기",
-            type="primary",
-            use_container_width=True,
-            key="btn_up_extract",
-        )
+        # Row 3: 데이터 추출 및 미리보기 + 초기화 버튼
+        up_btn_c1, up_btn_c2 = st.columns([3.5, 1.0], vertical_alignment="center")
+        with up_btn_c1:
+            btn_extract = st.button(
+                "데이터 추출 및 미리보기",
+                type="primary",
+                use_container_width=True,
+                key="btn_up_extract",
+            )
+        with up_btn_c2:
+            st.button(
+                "초기화",
+                type="secondary",
+                use_container_width=True,
+                key="btn_up_reset_form",
+                on_click=_reset_upload_tab,
+            )
 
     if btn_extract:
         st.session_state["tab3_save_summary"] = ""
