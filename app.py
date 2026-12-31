@@ -537,8 +537,16 @@ st.markdown("""
     /* 3번 업로드 탭: 우측 상단 컴팩트 Upload 버튼 스타일 (입력칸과 42px 높이·수평 레벨·우측 끝선 완벽 일치) */
     div[data-testid="stFileUploader"] {
         width: 100% !important;
+        height: 42px !important;
+        max-height: 42px !important;
         margin: 0 !important;
         padding: 0 !important;
+    }
+    div[data-testid="stFileUploader"] > div:not(:has(section[data-testid="stFileUploaderDropzone"])),
+    div[data-testid="stFileUploader"] ul,
+    div[data-testid="stFileUploaderFile"],
+    div[data-testid="stFileUploaderPagination"] {
+        display: none !important;
     }
     div[data-testid="stFileUploader"] > div {
         width: 100% !important;
@@ -3268,8 +3276,17 @@ with tab_upload:
             label_visibility="collapsed",
         )
 
-        # 첨부된 이미지 미리보기 (파일 첨부 시에만 간결하게 표시)
+        # 첨부 파일 목록 배지 및 이미지 미리보기 (상단 Upload 버튼 영역 침범 방지)
         if uploaded_files:
+            file_chips = "".join(
+                f'<span style="display:inline-block; background:#F1F5F9; border:1px solid #CBD5E1; color:#334155; font-size:0.8rem; font-weight:600; padding:3px 10px; border-radius:6px; margin:2px 4px 2px 0;">{html.escape(f.name)}</span>'
+                for f in uploaded_files
+            )
+            render_html(
+                f'<div style="display:flex; flex-wrap:wrap; align-items:center; gap:2px; margin:2px 0 6px 0;">'
+                f'<span style="font-size:0.8rem; font-weight:700; color:#475569; margin-right:6px;">첨부 파일 ({len(uploaded_files)}개)</span>'
+                f'{file_chips}</div>'
+            )
             img_files = [
                 f for f in uploaded_files
                 if os.path.splitext(f.name.lower())[1] in (".png", ".jpg", ".jpeg", ".webp", ".bmp")
