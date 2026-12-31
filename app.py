@@ -3425,38 +3425,16 @@ with tab_upload:
         for w_msg in (st.session_state.get("up_warnings") or []):
             st.warning(w_msg)
 
-        # 추출 원문 텍스트 수정 후 재파싱 지원
-        if st.session_state.get("up_raw_text_buffer"):
-            with st.expander("추출 원문 텍스트 확인 및 재파싱 (OCR 오타 보정용)", expanded=False):
-                edited_raw = st.text_area(
-                    "추출된 원문 텍스트",
-                    value=st.session_state.get("up_raw_text_buffer", ""),
-                    height=180,
-                    key=f"up_raw_edit_{st.session_state.get('up_editor_version', 0)}",
-                    label_visibility="collapsed",
-                )
-                if st.button("수정한 텍스트로 다시 파싱", key="btn_up_reparse"):
-                    date_arg_rp = "" if use_doc_date else up_date_default.strftime("%Y-%m-%d")
-                    reparsed = parse_personnel_text(
-                        edited_raw,
-                        default_media=up_media_default.strip(),
-                        default_date=date_arg_rp,
-                        default_action=up_action_default,
-                    )
-                    st.session_state["up_preview_rows"] = reparsed
-                    st.session_state["up_raw_text_buffer"] = edited_raw
-                    st.session_state["up_warnings"] = [] if reparsed else ["재파싱 결과가 0건입니다. 아래 표에서 직접 입력해 주세요."]
-                    st.session_state["up_editor_version"] = st.session_state.get("up_editor_version", 0) + 1
-                    st.rerun()
-
         preview_rows = st.session_state.get("up_preview_rows") or []
+        default_dt_str = up_date_default.strftime("%Y-%m-%d")
+        default_med_str = up_media_default.strip()
         if preview_rows:
             df_edit_src = pd.DataFrame(
                 [
                     {
-                        "적재": True,
-                        "발령일자": r.get("pub_date", up_date_default.strftime("%Y-%m-%d")),
-                        "언론사": r.get("media", up_media_default.strip()),
+                        "적재": bool(r.get("selected", True)),
+                        "발령일자": r.get("pub_date", default_dt_str),
+                        "언론사": r.get("media", default_med_str),
                         "성명": r.get("name", ""),
                         "부서": r.get("dept", ""),
                         "직급": r.get("rank_title", "기자"),
@@ -3471,8 +3449,8 @@ with tab_upload:
                 [
                     {
                         "적재": True,
-                        "발령일자": up_date_default.strftime("%Y-%m-%d"),
-                        "언론사": up_media_default.strip(),
+                        "발령일자": default_dt_str,
+                        "언론사": default_med_str,
                         "성명": "",
                         "부서": "",
                         "직급": "기자",
@@ -3482,7 +3460,18 @@ with tab_upload:
                 ]
             )
 
-        st.caption("셀을 클릭해 오타를 바로 수정하거나 하단(+)에서 행을 직접 추가할 수 있습니다. 적재할 항목만 체크한 뒤 아래 버튼을 눌러 주세요.")
+        last_med_default = (
+            str(df_edit_src["언론사"].iloc[-1]).strip()
+            if len(df_edit_src) > 0 and str(df_edit_src["언론사"].iloc[-1]).strip()
+            else default_med_str
+        )
+        last_dt_default = (
+            str(df_edit_src["발령일자"].iloc[-1]).strip()
+            if len(df_edit_src) > 0 and str(df_edit_src["발령일자"].iloc[-1]).strip()
+            else default_dt_str
+        )
+
+        st.caption("표의 셀을 더블클릭해 직접 수정하거나, 표 하단(+) 또는 '행 추가' 버튼으로 인원을 추가할 수 있습니다.")
         edited_df = st.data_editor(
             df_edit_src,
             use_container_width=True,
@@ -3490,18 +3479,51 @@ with tab_upload:
             hide_index=True,
             column_config={
                 "적재": st.column_config.CheckboxColumn("적재", default=True, width="small"),
-                "발령일자": st.column_config.TextColumn("발령일자", width="small"),
-                "언론사": st.column_config.TextColumn("언론사", width="medium"),
-                "성명": st.column_config.TextColumn("성명", width="small"),
-                "부서": st.column_config.TextColumn("부서", width="medium"),
-                "직급": st.column_config.TextColumn("직급", width="medium"),
-                "발령구분": st.column_config.TextColumn("발령구분", width="small"),
-                "비고": st.column_config.TextColumn("비고", width="large"),
+                "발령일자": st.column_config.TextColumn("발령일자", default=last_dt_default, width="small"),
+                "언론사": st.column_config.TextColumn("언론사", default=last_med_default, width="medium"),
+                "성명": st.column_config.TextColumn("성명", default="", width="small"),
+                "부서": st.column_config.TextColumn("부서", default="", width="medium"),
+                "직급": st.column_config.TextColumn("직급", default="기자", width="medium"),
+                "발령구분": st.column_config.TextColumn("발령구분", default=up_action_default, width="small"),
+                "비고": st.column_config.TextColumn("비고", default="", width="large"),
             },
             key=f"up_data_editor_{st.session_state.get('up_editor_version', 0)}",
         )
 
-        save_c1, save_c2, save_c3 = st.columns([2, 1, 1])
+        save_c0, save_c1, save_c2, save_c3 = st.columns([0.9, 2.0, 1.1, 0.9])
+        with save_c0:
+            if st.button("행 추가", type="secondary", use_container_width=True, key="btn_up_add_row"):
+                preserved = []
+                for _, erow in edited_df.iterrows():
+                    preserved.append(
+                        {
+                            "selected": bool(erow.get("적재", True)),
+                            "pub_date": str(erow.get("발령일자") or last_dt_default).strip(),
+                            "media": str(erow.get("언론사") or last_med_default).strip(),
+                            "name": str(erow.get("성명") or "").strip(),
+                            "dept": str(erow.get("부서") or "").strip(),
+                            "rank_title": str(erow.get("직급") or "기자").strip(),
+                            "action_type": str(erow.get("발령구분") or up_action_default).strip(),
+                            "note": str(erow.get("비고") or "").strip(),
+                        }
+                    )
+                new_dt = preserved[-1]["pub_date"] if preserved and preserved[-1]["pub_date"] else default_dt_str
+                new_med = preserved[-1]["media"] if preserved and preserved[-1]["media"] else default_med_str
+                preserved.append(
+                    {
+                        "selected": True,
+                        "pub_date": new_dt,
+                        "media": new_med,
+                        "name": "",
+                        "dept": "",
+                        "rank_title": "기자",
+                        "action_type": up_action_default,
+                        "note": "",
+                    }
+                )
+                st.session_state["up_preview_rows"] = preserved
+                st.session_state["up_editor_version"] = st.session_state.get("up_editor_version", 0) + 1
+                st.rerun()
         with save_c1:
             btn_commit_db = st.button(
                 "선택 항목 데이터베이스에 적재",
