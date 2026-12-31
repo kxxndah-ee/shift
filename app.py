@@ -534,7 +534,60 @@ st.markdown("""
     div[data-testid="stSelectbox"] > div > div {
         min-height: 42px !important;
     }
-    /* 2번 업로드 탭: 하단 와이드 드래그&드롭 파일 업로더 바 스타일 */
+    /* 2번 업로드 탭: 하단 와이드 드래그&드롭 파일 업로더 바 (좌측 [파일] · 중앙 파일목록 · 우측 [×]) */
+    .st-key-upload_dropzone_bar {
+        width: 100% !important;
+        background-color: #FFFFFF !important;
+        border: 1px solid #CBD5E1 !important;
+        border-radius: 10px !important;
+        padding: 10px 14px !important;
+        min-height: 62px !important;
+        box-sizing: border-box !important;
+        transition: border-color 0.15s ease, background-color 0.15s ease !important;
+    }
+    .st-key-upload_dropzone_bar:hover {
+        border-color: #94A3B8 !important;
+    }
+    .st-key-upload_dropzone_bar > div[data-testid="stHorizontalBlock"],
+    .st-key-upload_dropzone_bar div[data-testid="stHorizontalBlock"] {
+        align-items: center !important;
+        gap: 8px !important;
+    }
+    .st-key-upload_dropzone_bar div[data-testid="stColumn"]:first-child {
+        flex: 1 1 auto !important;
+        width: auto !important;
+        min-width: 0 !important;
+    }
+    .st-key-upload_dropzone_bar div[data-testid="stColumn"]:last-child {
+        flex: 0 0 auto !important;
+        width: auto !important;
+        display: flex !important;
+        justify-content: flex-end !important;
+        align-items: center !important;
+    }
+    .st-key-upload_dropzone_bar .st-key-btn_up_clear_files button,
+    .st-key-upload_dropzone_bar div.stButton > button {
+        background-color: #FFFFFF !important;
+        color: #1E293B !important;
+        border: 1px solid #CBD5E1 !important;
+        border-radius: 8px !important;
+        width: 44px !important;
+        min-width: 44px !important;
+        max-width: 44px !important;
+        height: 36px !important;
+        min-height: 36px !important;
+        max-height: 36px !important;
+        padding: 0 !important;
+        font-size: 1.15rem !important;
+        font-weight: 500 !important;
+        line-height: 1 !important;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+    }
+    .st-key-upload_dropzone_bar .st-key-btn_up_clear_files button:hover,
+    .st-key-upload_dropzone_bar div.stButton > button:hover {
+        background-color: #F1F5F9 !important;
+        border-color: #94A3B8 !important;
+    }
     div[data-testid="stFileUploader"] {
         width: 100% !important;
         margin: 0 !important;
@@ -547,58 +600,55 @@ st.markdown("""
     }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] {
         width: 100% !important;
-        background-color: #FFFFFF !important;
-        border: 1px solid #CBD5E1 !important;
-        border-radius: 10px !important;
-        padding: 12px 16px !important;
+        background-color: transparent !important;
+        border: none !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
         margin: 0 !important;
-        min-height: 62px !important;
+        min-height: 40px !important;
         display: flex !important;
         flex-direction: row !important;
-        flex-wrap: wrap !important;
+        flex-wrap: nowrap !important;
         justify-content: flex-start !important;
         align-items: center !important;
-        gap: 12px !important;
+        gap: 16px !important;
         box-sizing: border-box !important;
         cursor: pointer !important;
     }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"]:hover {
-        border-color: #94A3B8 !important;
-        background-color: #F8FAFC !important;
+        background-color: transparent !important;
     }
-    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > *:not(button):not(:has(button)):not([data-testid="stFileUploaderFile"]):not(:has([data-testid="stFileUploaderFile"])),
     div[data-testid="stFileUploaderDropzoneInstructions"],
     div[data-testid="stFileUploader"] small {
         display: none !important;
     }
-    /* '파일' 버튼은 항상 좌측(order: 1), 첨부된 파일명은 '파일' 버튼 우측(order: 2)에 배치 */
+    /* 파일 첨부 시(Streamlit 1.64 stFileChips): [파일 버튼(좌측)] + [깔끔한 텍스트 파일 목록(우측 세로 정렬)] */
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > div:has([data-testid="stFileChips"]),
+    div[data-testid="stFileUploader"] div[data-testid="stFileChips"] {
+        display: contents !important;
+    }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > button,
-    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > span:has(button) {
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > span:has(button),
+    div[data-testid="stFileUploader"] div[data-testid="stFileChips"] > button {
         order: 1 !important;
         margin: 0 !important;
+        flex-shrink: 0 !important;
+    }
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > span:has(button) {
         padding: 0 !important;
         display: inline-flex !important;
         align-items: center !important;
-        flex-shrink: 0 !important;
-    }
-    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > div:has([data-testid="stFileUploaderFile"]),
-    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > div[data-testid="stFileUploaderFile"],
-    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > ul {
-        order: 2 !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        display: flex !important;
-        flex-wrap: wrap !important;
-        align-items: center !important;
-        gap: 8px !important;
     }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > button,
-    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > span > button {
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > span > button,
+    div[data-testid="stFileUploader"] div[data-testid="stFileChips"] > button {
         background-color: #FFFFFF !important;
         color: #1E293B !important;
         border: 1px solid #CBD5E1 !important;
         border-radius: 8px !important;
         padding: 0 22px !important;
+        width: auto !important;
+        min-width: fit-content !important;
         height: 36px !important;
         min-height: 36px !important;
         max-height: 36px !important;
@@ -613,24 +663,29 @@ st.markdown("""
         flex-shrink: 0 !important;
     }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > button > *,
-    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > span > button > * {
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > span > button > *,
+    div[data-testid="stFileUploader"] div[data-testid="stFileChips"] > button > * {
         display: none !important;
     }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > button:hover,
-    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > span > button:hover {
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > span > button:hover,
+    div[data-testid="stFileUploader"] div[data-testid="stFileChips"] > button:hover {
         background-color: #F1F5F9 !important;
         border-color: #94A3B8 !important;
     }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > button::after,
-    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > span > button::after {
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > span > button::after,
+    div[data-testid="stFileUploader"] div[data-testid="stFileChips"] > button::after {
         content: "파일" !important;
         font-size: 0.9rem !important;
         font-weight: 700 !important;
         color: #1E293B !important;
         line-height: 1 !important;
+        white-space: nowrap !important;
     }
+    /* 파일 미첨부 시 안내 문구 표시, 파일 첨부 시 안내 문구 숨기고 파일 목록으로 대체 */
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"]::after {
-        order: 3 !important;
+        order: 2 !important;
         content: "파일을 여기에 끌어다 놓거나 클릭해 선택하세요" !important;
         font-size: 0.92rem !important;
         font-weight: 500 !important;
@@ -638,8 +693,60 @@ st.markdown("""
         line-height: 1.3 !important;
         pointer-events: none !important;
     }
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"]:has([data-testid="stFileChips"])::after,
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"]:has([data-testid="stFileUploaderFile"])::after {
         display: none !important;
+    }
+    /* 첨부된 파일 목록: '파일' 버튼 우측에 세로 텍스트 리스트로 깔끔하게 정렬 (검은 썸네일 아이콘 제거) */
+    div[data-testid="stFileUploader"] div[data-testid="stFileChips"] > div {
+        order: 2 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        justify-content: center !important;
+        gap: 4px !important;
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+    }
+    div[data-testid="stFileUploader"] div[data-testid="stFileChip"] {
+        background-color: transparent !important;
+        padding: 0 !important;
+        min-width: 0 !important;
+        gap: 6px !important;
+        border-radius: 0 !important;
+    }
+    div[data-testid="stFileUploader"] div[data-testid="stFileChip"] > div:first-child {
+        display: none !important;
+    }
+    div[data-testid="stFileUploader"] div[data-testid="stFileChip"] > div:nth-child(2) {
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: baseline !important;
+        gap: 6px !important;
+        min-width: 0 !important;
+    }
+    div[data-testid="stFileUploader"] div[data-testid="stFileChipName"] {
+        font-size: 0.94rem !important;
+        font-weight: 500 !important;
+        color: #0F172A !important;
+        line-height: 1.45 !important;
+    }
+    div[data-testid="stFileUploader"] div[data-testid="stFileChip"] > div:nth-child(2) > div:nth-child(2) {
+        font-size: 0.86rem !important;
+        color: #64748B !important;
+        line-height: 1.45 !important;
+    }
+    /* 구버전 Streamlit 호환 (stFileUploaderFile) */
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > div:has([data-testid="stFileUploaderFile"]),
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > div[data-testid="stFileUploaderFile"],
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > ul {
+        order: 2 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 4px !important;
     }
     /* 1번 검색 탭: 중앙 50% 폭 컨테이너 */
     .st-key-search_center_box {
@@ -3236,9 +3343,11 @@ with tab_upload:
 
     today_kst_up = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=9)).date()
     up_ver = st.session_state.get("up_form_reset_ver", 0)
+    up_file_ver = st.session_state.get("up_file_reset_ver", 0)
 
     def _reset_upload_tab():
         st.session_state["up_form_reset_ver"] = st.session_state.get("up_form_reset_ver", 0) + 1
+        st.session_state["up_file_reset_ver"] = st.session_state.get("up_file_reset_ver", 0) + 1
         for _k in (
             "up_media_default",
             "up_preview_rows",
@@ -3249,6 +3358,9 @@ with tab_upload:
             "tab3_github_note",
         ):
             st.session_state.pop(_k, None)
+
+    def _clear_uploaded_files():
+        st.session_state["up_file_reset_ver"] = st.session_state.get("up_file_reset_ver", 0) + 1
 
     # 입력 영역 전체를 가로 50% 폭으로 가운데 정렬 배치
     _, up_form_col, _ = st.columns([1, 2, 1])
@@ -3298,14 +3410,25 @@ with tab_upload:
             label_visibility="collapsed",
         )
 
-        # Row 3: 하단 와이드 드래그&드롭 파일 업로더 바
-        uploaded_files = st.file_uploader(
-            "파일",
-            type=["png", "jpg", "jpeg", "webp", "bmp", "pdf", "txt", "csv", "xlsx", "xls"],
-            accept_multiple_files=True,
-            key=f"up_multi_files_{up_ver}",
-            label_visibility="collapsed",
-        )
+        # Row 3: 하단 와이드 드래그&드롭 파일 업로더 바 (좌측 [파일] · 중앙 파일목록 · 우측 [×])
+        with st.container(key="upload_dropzone_bar"):
+            up_f_col, up_x_col = st.columns([11.0, 1.0], vertical_alignment="center")
+            with up_f_col:
+                uploaded_files = st.file_uploader(
+                    "파일",
+                    type=["png", "jpg", "jpeg", "webp", "bmp", "pdf", "txt", "csv", "xlsx", "xls"],
+                    accept_multiple_files=True,
+                    key=f"up_multi_files_{up_ver}_{up_file_ver}",
+                    label_visibility="collapsed",
+                )
+            with up_x_col:
+                if uploaded_files:
+                    st.button(
+                        "×",
+                        key="btn_up_clear_files",
+                        on_click=_clear_uploaded_files,
+                        help="첨부 파일 비우기",
+                    )
 
         # 첨부 이미지 미리보기 (이미지 파일 첨부 시에만 표시)
         if uploaded_files:
