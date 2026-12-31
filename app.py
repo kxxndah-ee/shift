@@ -534,19 +534,11 @@ st.markdown("""
     div[data-testid="stSelectbox"] > div > div {
         min-height: 42px !important;
     }
-    /* 3번 업로드 탭: 우측 상단 컴팩트 Upload 버튼 스타일 (입력칸과 42px 높이·수평 레벨·우측 끝선 완벽 일치) */
+    /* 2번 업로드 탭: 하단 와이드 드래그&드롭 파일 업로더 바 스타일 */
     div[data-testid="stFileUploader"] {
         width: 100% !important;
-        height: 42px !important;
-        max-height: 42px !important;
         margin: 0 !important;
         padding: 0 !important;
-    }
-    div[data-testid="stFileUploader"] > div:not(:has(section[data-testid="stFileUploaderDropzone"])),
-    div[data-testid="stFileUploader"] ul,
-    div[data-testid="stFileUploaderFile"],
-    div[data-testid="stFileUploaderPagination"] {
-        display: none !important;
     }
     div[data-testid="stFileUploader"] > div {
         width: 100% !important;
@@ -555,76 +547,76 @@ st.markdown("""
     }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] {
         width: 100% !important;
-        background-color: transparent !important;
-        border: none !important;
-        padding: 0 !important;
+        background-color: #FFFFFF !important;
+        border: 1px solid #CBD5E1 !important;
+        border-radius: 10px !important;
+        padding: 12px 16px !important;
         margin: 0 !important;
-        height: 42px !important;
-        min-height: 42px !important;
-        max-height: 42px !important;
+        min-height: 62px !important;
         display: flex !important;
         flex-direction: row !important;
-        justify-content: flex-end !important;
+        justify-content: flex-start !important;
         align-items: center !important;
+        gap: 14px !important;
+        box-sizing: border-box !important;
+        cursor: pointer !important;
+    }
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"]:hover {
+        border-color: #94A3B8 !important;
+        background-color: #F8FAFC !important;
     }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > *:not(button):not(:has(button)),
     div[data-testid="stFileUploaderDropzoneInstructions"],
-    div[data-testid="stFileUploader"] small,
-    div[data-testid="stFileUploader"] p {
+    div[data-testid="stFileUploader"] small {
         display: none !important;
     }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] > *:has(button) {
-        margin: 0 0 0 auto !important;
+        margin: 0 !important;
         padding: 0 !important;
         display: flex !important;
-        justify-content: flex-end !important;
         align-items: center !important;
+        flex-shrink: 0 !important;
     }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] button {
         background-color: #FFFFFF !important;
-        color: #334155 !important;
+        color: #1E293B !important;
         border: 1px solid #CBD5E1 !important;
         border-radius: 8px !important;
-        padding: 0 18px !important;
-        height: 42px !important;
-        min-height: 42px !important;
-        max-height: 42px !important;
+        padding: 0 22px !important;
+        height: 36px !important;
+        min-height: 36px !important;
+        max-height: 36px !important;
         box-sizing: border-box !important;
-        margin: 0 0 0 auto !important;
+        margin: 0 !important;
         font-size: 0 !important;
         display: inline-flex !important;
         align-items: center !important;
         justify-content: center !important;
-        gap: 7px !important;
-        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06) !important;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
         cursor: pointer !important;
+        flex-shrink: 0 !important;
     }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] button > * {
         display: none !important;
     }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] button:hover {
-        background-color: #F8FAFC !important;
+        background-color: #F1F5F9 !important;
         border-color: #94A3B8 !important;
     }
-    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] button::before {
-        content: "" !important;
-        display: inline-block !important;
-        width: 15px !important;
-        height: 15px !important;
-        background-repeat: no-repeat !important;
-        background-position: center !important;
-        background-size: contain !important;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23334155' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/%3E%3Cpolyline points='17 8 12 3 7 8'/%3E%3Cline x1='12' y1='3' x2='12' y2='15'/%3E%3C/svg%3E") !important;
-    }
     div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"] button::after {
-        content: "Upload" !important;
-        font-size: 0.92rem !important;
-        font-weight: 600 !important;
-        color: #334155 !important;
+        content: "파일" !important;
+        font-size: 0.9rem !important;
+        font-weight: 700 !important;
+        color: #1E293B !important;
         line-height: 1 !important;
     }
-    div[data-testid="stFileUploader"] small {
-        display: none !important;
+    div[data-testid="stFileUploader"] section[data-testid="stFileUploaderDropzone"]::after {
+        content: "파일을 여기에 끌어다 놓거나 클릭해 선택하세요" !important;
+        font-size: 0.92rem !important;
+        font-weight: 500 !important;
+        color: #64748B !important;
+        line-height: 1.3 !important;
+        pointer-events: none !important;
     }
     /* 1번 검색 탭: 중앙 50% 폭 컨테이너 */
     .st-key-search_center_box {
@@ -3238,8 +3230,8 @@ with tab_upload:
     # 입력 영역 전체를 가로 50% 폭으로 가운데 정렬 배치
     _, up_form_col, _ = st.columns([1, 2, 1])
     with up_form_col:
-        # Row 1: 언론사명 · 발령일자 · (여백) · Upload 버튼 (동일 42px 높이·수평 정렬)
-        up_c1, up_c2, _, up_c3 = st.columns([1.85, 1.4, 0.75, 0.85], vertical_alignment="center")
+        # Row 1: 언론사명 · 발령일자 · 추출 · 초기화 (동일 42px 높이·수평 정렬)
+        up_c1, up_c2, up_c3, up_c4 = st.columns([2.1, 1.55, 1.0, 0.8], vertical_alignment="center")
         with up_c1:
             up_media_default = st.text_input(
                 "언론사명",
@@ -3256,37 +3248,44 @@ with tab_upload:
                 label_visibility="collapsed",
             )
         with up_c3:
-            uploaded_files = st.file_uploader(
-                "Upload",
-                type=["png", "jpg", "jpeg", "webp", "bmp", "pdf", "txt", "csv", "xlsx", "xls"],
-                accept_multiple_files=True,
-                key=f"up_multi_files_{up_ver}",
-                label_visibility="collapsed",
+            btn_extract = st.button(
+                "추출",
+                type="primary",
+                use_container_width=True,
+                key="btn_up_extract",
+            )
+        with up_c4:
+            st.button(
+                "초기화",
+                type="secondary",
+                use_container_width=True,
+                key="btn_up_reset_form",
+                on_click=_reset_upload_tab,
             )
 
         up_action_default = "전보"
         use_doc_date = False
 
-        # Row 2: 텍스트 입력 박스 (50% 폭 맞춤)
+        # Row 2: 텍스트 입력 박스
         pasted_text = st.text_area(
             "DB업로드 원문 입력",
-            height=240,
+            height=230,
             placeholder="",
             key=f"up_pasted_text_{up_ver}",
             label_visibility="collapsed",
         )
 
-        # 첨부 파일 목록 배지 및 이미지 미리보기 (상단 Upload 버튼 영역 침범 방지)
+        # Row 3: 하단 와이드 드래그&드롭 파일 업로더 바
+        uploaded_files = st.file_uploader(
+            "파일",
+            type=["png", "jpg", "jpeg", "webp", "bmp", "pdf", "txt", "csv", "xlsx", "xls"],
+            accept_multiple_files=True,
+            key=f"up_multi_files_{up_ver}",
+            label_visibility="collapsed",
+        )
+
+        # 첨부 이미지 미리보기 (이미지 파일 첨부 시에만 표시)
         if uploaded_files:
-            file_chips = "".join(
-                f'<span style="display:inline-block; background:#F1F5F9; border:1px solid #CBD5E1; color:#334155; font-size:0.8rem; font-weight:600; padding:3px 10px; border-radius:6px; margin:2px 4px 2px 0;">{html.escape(f.name)}</span>'
-                for f in uploaded_files
-            )
-            render_html(
-                f'<div style="display:flex; flex-wrap:wrap; align-items:center; gap:2px; margin:2px 0 6px 0;">'
-                f'<span style="font-size:0.8rem; font-weight:700; color:#475569; margin-right:6px;">첨부 파일 ({len(uploaded_files)}개)</span>'
-                f'{file_chips}</div>'
-            )
             img_files = [
                 f for f in uploaded_files
                 if os.path.splitext(f.name.lower())[1] in (".png", ".jpg", ".jpeg", ".webp", ".bmp")
@@ -3300,24 +3299,6 @@ with tab_upload:
         effective_gemini_key = (get_secret("GEMINI_API_KEY", "") or os.environ.get("GEMINI_API_KEY", "")).strip()
         effective_gh_token = (get_secret("GITHUB_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip()
         sync_to_gh = bool(effective_gh_token)
-
-        # Row 3: 데이터 추출 및 미리보기 + 초기화 버튼
-        up_btn_c1, up_btn_c2 = st.columns([3.5, 1.0], vertical_alignment="center")
-        with up_btn_c1:
-            btn_extract = st.button(
-                "데이터 추출 및 미리보기",
-                type="primary",
-                use_container_width=True,
-                key="btn_up_extract",
-            )
-        with up_btn_c2:
-            st.button(
-                "초기화",
-                type="secondary",
-                use_container_width=True,
-                key="btn_up_reset_form",
-                on_click=_reset_upload_tab,
-            )
 
     if btn_extract:
         st.session_state["tab3_save_summary"] = ""
