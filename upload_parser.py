@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -108,6 +109,8 @@ NON_NAME_WORDS = {
     "조직개편", "부서명", "발령사항", "시행일자", "임원", "경영진", "광고", "편집",
     "마케팅", "독자", "조사", "영상", "사진", "본사", "지사", "센터", "변경에", "따른",
     "이상", "대표이사", "보직발령", "인사이동", "의원면직", "직무대행", "시행일",
+    "명령서", "인사명령", "신규입사", "부서이동", "입사일", "변경전", "변경후",
+    "경명", "정명", "정평",
 }
 
 ACTION_HEADERS = {
@@ -156,6 +159,8 @@ def _normalize_rank_token(token: str) -> str:
     t = str(token or "").strip()
     if not t or t == "-":
         return ""
+    # '부국장(대우)' -> '부국장대우', '부장(대우)' -> '부장대우', '차장(대우)' -> '차장대우'
+    t = re.sub(r"\(\s*대우\s*\)", "대우", t)
     return RANK_ABBREV_MAP.get(t, t)
 
 
@@ -287,19 +292,25 @@ def detect_date_from_text(text: str) -> Optional[str]:
 
 
 def detect_media_from_text(text: str) -> str:
-    """텍스트 헤더에서 언론사명을 자동 탐지합니다."""
+    """텍스트 헤더/푸터에서 언론사명을 자동 탐지합니다."""
     if not text:
         return ""
-    for line in text.splitlines()[:15]:
-        ln = line.strip()
-        if not ln:
-            continue
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    for ln in lines[:15]:
         # [인사] 한국일보 / [인사발령] 블로터 / ■ 비즈니스포스트 / ◈한국경제신문
         m = re.search(r"(?:\[인사[^\]]*\]|^[■◈◆▶▷●\*])\s*([가-힣A-Za-z0-9&·]+)", ln)
         if m:
             cand = re.sub(r"(?:편집국|보도국|뉴스룸국|인사|인사발령|조직개편|신문)$", "", m.group(1)).strip()
             if len(cand) >= 2 and cand not in ("공지사항", "인사", "전보", "승진", "보직"):
                 return normalize_media_name(m.group(1))
+    # 하단 서명줄: '(주)뉴스웨이', '세계일보 대표이사' 등
+    for ln in reversed(lines[-5:]):
+        m_co = re.match(r"^(?:\(주\)|㈜)\s*([가-힣A-Za-z0-9&·]{2,15})$", ln)
+        if m_co:
+            return normalize_media_name(m_co.group(1))
+        m_ceo = re.match(r"^([가-힣A-Za-z0-9&·]{2,15})\s*대표이사$", ln)
+        if m_ceo:
+            return normalize_media_name(m_ceo.group(1))
     return ""
 
 
@@ -484,6 +495,12 @@ def _clean_ocr_korean_spacing(text: str) -> str:
     s = re.sub(r"(?m)(^|\|\s*)(명|면)(?=[가-힣A-Za-z]{2,})", r"\1\2 ", s)
     # '생활문화부문화팀' -> '생활문화부 문화팀', '경영기획실AX추진부장' -> '경영기획실 AX추진부장'
     s = re.sub(r"([가-힣]{2,}(?:부|실|국|본부|부문))(?=[A-Z가-힣]{2,}(?:팀|부|실|국|단|센터|부장|팀장|국장|실장))", r"\1 ", s)
+    # '건설부 동산부' -> '건설부동산부', '건설부동산부부 동산팀' -> '건설부동산부 부동산팀'
+    s = s.replace("건설부 동산부", "건설부동산부")
+    s = s.replace("건설부동산부부 동산팀", "건설부동산부 부동산팀")
+    s = s.replace("부부 동산팀", "부 부동산팀")
+    # 'ICT-BIO부IT팀' -> 'ICT·BIO부 IT팀'
+    s = re.sub(r"([A-Za-z·\-]+부)([A-Z가-힣]{2,}(?:팀|부)?)", r"\1 \2", s)
     # 'A혁신미디어국' -> 'AI혁신미디어국'
     s = re.sub(r"\bA(?=혁신|테크|반도체|미디어|전략)", "AI", s)
     # '-부 장' -> '-부장', '-전 무' -> '-전무'
@@ -518,6 +535,46 @@ def _split_name_and_rank_cell(cell: str) -> Tuple[str, str]:
     return "", ""
 
 
+def _ensure_korean_rec_model_path() -> Optional[str]:
+    """
+    Streamlit Cloud 등 site-packages가 읽기 전용일 수 있는 환경에서도 동작하도록
+    korean_PP-OCRv5_rec_mobile.onnx를 쓰기 가능한 캐시 디렉터리에 확보합니다.
+    """
+    model_name = "korean_PP-OCRv5_rec_mobile.onnx"
+    # 1) rapidocr 패키지 기본 models 폴더에 이미 캐시되어 있으면 그대로 사용
+    try:
+        import rapidocr as _rpkg
+        pkg_model = os.path.join(os.path.dirname(_rpkg.__file__), "models", model_name)
+        if os.path.exists(pkg_model) and os.path.getsize(pkg_model) > 1_000_000:
+            return pkg_model
+    except Exception:
+        pass
+
+    # 2) 쓰기 가능한 임시 캐시 디렉터리(/tmp/rapidocr_models 등) 확인 및 다운로드
+    cache_dir = os.path.join(tempfile.gettempdir(), "rapidocr_models")
+    os.makedirs(cache_dir, exist_ok=True)
+    cached_path = os.path.join(cache_dir, model_name)
+    if os.path.exists(cached_path) and os.path.getsize(cached_path) > 1_000_000:
+        return cached_path
+
+    url = f"https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/{model_name}"
+    try:
+        try:
+            r = requests.get(url, stream=True, timeout=60)
+        except requests.exceptions.SSLError:
+            r = requests.get(url, stream=True, timeout=60, verify=False)
+        r.raise_for_status()
+        tmp_path = cached_path + ".part"
+        with open(tmp_path, "wb") as f:
+            for chunk in r.iter_content(chunk_size=65536):
+                if chunk:
+                    f.write(chunk)
+        os.replace(tmp_path, cached_path)
+        return cached_path
+    except Exception:
+        return None
+
+
 def _get_rapidocr_engine():
     """RapidOCR 한국어 PP-OCRv5 ONNX 싱글톤 엔진을 로드합니다 (오프라인·고정밀)."""
     global _RAPIDOCR_ENGINE
@@ -525,16 +582,18 @@ def _get_rapidocr_engine():
         return _RAPIDOCR_ENGINE
     if RapidOCR is None:
         raise RuntimeError("rapidocr 미설치")
-    _RAPIDOCR_ENGINE = RapidOCR(
-        params={
-            "Global.use_cls": False,
-            "Det.box_thresh": 0.35,
-            "Det.unclip_ratio": 1.8,
-            "Rec.lang_type": LangRec.KOREAN,
-            "Rec.ocr_version": OCRVersion.PPOCRV5,
-            "Rec.model_type": ModelType.MOBILE,
-        }
-    )
+    params: Dict[str, Any] = {
+        "Global.use_cls": False,
+        "Det.box_thresh": 0.35,
+        "Det.unclip_ratio": 1.8,
+        "Rec.lang_type": LangRec.KOREAN,
+        "Rec.ocr_version": OCRVersion.PPOCRV5,
+        "Rec.model_type": ModelType.MOBILE,
+    }
+    rec_path = _ensure_korean_rec_model_path()
+    if rec_path:
+        params["Rec.model_path"] = rec_path
+    _RAPIDOCR_ENGINE = RapidOCR(params=params)
     return _RAPIDOCR_ENGINE
 
 
@@ -972,6 +1031,24 @@ def extract_from_tabular(
 # 2. 범용 한국 언론사 인사 텍스트 구조화 파서
 # =====================================================================
 
+def _detect_section_action_from_line(ln: str) -> Optional[str]:
+    """'1. 인사명령(승진)', '2. 인사명령(부서이동)', '3. 신규입사' 등에서 발령구분을 탐지합니다."""
+    s = re.sub(r"\s+", "", str(ln or ""))
+    if not s or "|" in s or "\t" in s:
+        return None
+    if any(k in s for k in ("승진",)):
+        return "승진"
+    if any(k in s for k in ("부서이동", "전보", "인사이동")):
+        return "전보"
+    if any(k in s for k in ("신규입사", "신규채용", "수습채용", "입사")):
+        return "신규"
+    if any(k in s for k in ("보직", "보임")):
+        return "보직"
+    if any(k in s for k in ("퇴사", "면직")):
+        return "퇴사"
+    return None
+
+
 def _parse_table_lines(
     lines: List[str],
     default_media: str,
@@ -980,53 +1057,158 @@ def _parse_table_lines(
 ) -> List[Dict[str, str]]:
     """
     파이프(|) 또는 탭(\t) 구분 표 형식 파싱.
+    - 헤더 동적 매핑형 (뉴스웨이 3종 표 등):
+      * 성명 | 소속 | 변경전 | 변경후 (승진)
+      * 성명 | 변경전 | 변경후 | 직위 | 비고 (부서이동)
+      * 성명 | 소속 | 직급 | 입사일 (신규입사)
     - 유형1 (이투데이형): 대상자 | 現 | 命 | 비고
     - 유형2 (한국일보형): 발령전 소속 | 직위 | 성명 | 발령후 소속 | 보직 | 비고
-    - 유형3 (일반형): 부서 | 직급 | 성명 | 비고
     """
-    table_rows: List[List[str]] = []
+    records: List[Dict[str, str]] = []
+    mode = "auto"
+    col_map: Dict[str, int] = {}
+    cur_action = default_action or "전보"
+    last_new_dept = ""
+
     for ln in lines:
+        if "|" not in ln and "\t" not in ln:
+            sec_act = _detect_section_action_from_line(ln)
+            if sec_act:
+                cur_action = sec_act
+            continue
+
         if "|" in ln:
             cells = [c.strip() for c in ln.split("|")]
-        elif "\t" in ln:
-            cells = [c.strip() for c in ln.split("\t")]
         else:
-            continue
-        # 앞뒤 빈 파이프 제거
+            cells = [c.strip() for c in ln.split("\t")]
         while cells and not cells[0]:
             cells.pop(0)
         while cells and not cells[-1]:
             cells.pop()
-        if len(cells) >= 2:
-            table_rows.append(cells)
-
-    if not table_rows:
-        return []
-
-    records: List[Dict[str, str]] = []
-    mode = "auto"
-    last_new_dept = ""
-
-    for cells in table_rows:
-        joined = " ".join(cells)
-        # 헤더 행 감지
-        if any(h in joined for h in ("대상자", "발령전", "발령후", "성명")) and any(
-            h in joined for h in ("現", "命", "현", "명", "부서", "직위", "보직", "비고")
-        ):
-            if "대상자" in joined or ("現" in joined and "命" in joined):
-                mode = "etoday"
-            elif "발령전" in joined or "발령후" in joined:
-                mode = "hankook"
+        if len(cells) < 2:
             continue
 
-        # 1) 이투데이형: [대상자(이름 직급 또는 이름직급), 現, 命, 비고]
+        # 1B) 세계일보/사내공지형: [-직급 | 성명 | 면/명 보직] (Pass 0에서 전담 처리)
+        if any(c.startswith(("면 ", "명 ")) for c in cells):
+            continue
+
+        # 헤더 행 감지 및 동적 컬럼 인덱스 매핑
+        norm_cells = [re.sub(r"\s+", "", c) for c in cells]
+        header_hits = 0
+        new_map: Dict[str, int] = {}
+        for idx, nc in enumerate(norm_cells):
+            if nc in ("성명", "경명", "정명", "이름", "기자명", "대상자"):
+                new_map["name"] = idx
+                header_hits += 1
+            elif nc in ("소속", "부서", "현소속"):
+                new_map["dept"] = idx
+                header_hits += 1
+            elif nc in ("변경전", "발령전", "발령전소속", "現", "현"):
+                new_map["prev"] = idx
+                header_hits += 1
+            elif nc in ("변경후", "발령후", "발령후소속", "命", "명"):
+                new_map["after"] = idx
+                header_hits += 1
+            elif nc in ("직위", "직급", "보직", "보직/팀장"):
+                new_map["rank"] = idx
+                header_hits += 1
+            elif nc in ("입사일", "발령일", "시행일", "일자"):
+                new_map["date"] = idx
+                header_hits += 1
+            elif nc in ("비고", "메모"):
+                new_map["note"] = idx
+                header_hits += 1
+
+        if header_hits >= 2:
+            col_map = new_map
+            joined_nc = " ".join(norm_cells)
+            if "대상자" in norm_cells or ("現" in norm_cells and "命" in norm_cells):
+                mode = "etoday"
+            elif "발령전소속" in norm_cells or "발령후소속" in norm_cells:
+                mode = "hankook"
+            else:
+                mode = "mapped"
+            continue
+
+        # A) 동적 헤더 매핑 표 (뉴스웨이 승진/부서이동/신규입사 등 모든 표준 표)
+        if mode == "mapped" and col_map:
+            n_idx = col_map.get("name", 0)
+            if n_idx >= len(cells):
+                continue
+            raw_nm = cells[n_idx].replace(" ", "")
+            nm_split, rk_embedded = _split_name_and_rank_cell(cells[n_idx])
+            nm = nm_split or raw_nm
+            if not _is_valid_korean_name(nm):
+                continue
+
+            dept_val = cells[col_map["dept"]].strip() if "dept" in col_map and col_map["dept"] < len(cells) else ""
+            prev_val = cells[col_map["prev"]].strip() if "prev" in col_map and col_map["prev"] < len(cells) else ""
+            after_val = cells[col_map["after"]].strip() if "after" in col_map and col_map["after"] < len(cells) else ""
+            rank_val = cells[col_map["rank"]].strip() if "rank" in col_map and col_map["rank"] < len(cells) else rk_embedded
+            date_val = cells[col_map["date"]].strip() if "date" in col_map and col_map["date"] < len(cells) else ""
+            note_val = cells[col_map["note"]].strip() if "note" in col_map and col_map["note"] < len(cells) else ""
+
+            rec_date = default_date
+            if date_val:
+                dt_found = detect_date_from_text(date_val.replace(",", "."))
+                if dt_found and not default_date:
+                    rec_date = dt_found
+
+            # 케이스 1: 소속 + 변경전 + 변경후 (승진 표: 변경후가 직급!)
+            if dept_val and after_val and not rank_val:
+                after_norm = _normalize_rank_token(after_val)
+                prev_norm = _normalize_rank_token(prev_val)
+                if after_norm in RANK_HIERARCHY or after_norm in COMBINED_ROLE_SUFFIXES or any(k in after_norm for k in ("부장", "차장", "국장", "팀장", "대우", "기자")):
+                    final_dept = dept_val
+                    final_rank = after_norm
+                    note_txt = f"{prev_norm} → {after_norm}" if prev_norm else note_val
+                else:
+                    final_dept, final_rank = split_dept_and_rank(after_val, prev_norm)
+                    note_txt = f"{prev_val} → {after_val}" if prev_val else note_val
+            # 케이스 2: 변경전 + 변경후 + 직위 (부서이동 표: 변경후가 부서!)
+            elif after_val:
+                # '경영기획실 경영기획팀 부장(사진부장 겸직)' 같은 복합 보직 정리
+                dp_split, rk_split = split_dept_and_rank(after_val, rank_val)
+                final_dept = dp_split or after_val
+                final_rank = _normalize_rank_token(rank_val) or rk_split or "기자"
+                note_parts = []
+                if prev_val and prev_val != "-":
+                    note_parts.append(f"{prev_val} → {after_val}")
+                if note_val and note_val != "-":
+                    note_parts.append(note_val)
+                note_txt = " · ".join(note_parts)
+            # 케이스 3: 소속 + 직급 (+ 입사일) (신규입사 표)
+            else:
+                final_dept = dept_val or "편집국"
+                final_rank = _normalize_rank_token(rank_val) or "기자"
+                note_parts = []
+                if date_val:
+                    note_parts.append(f"입사일 {date_val.replace(',', '.')}")
+                if note_val and note_val != "-":
+                    note_parts.append(note_val)
+                note_txt = " · ".join(note_parts)
+
+            records.append(
+                {
+                    "pub_date": rec_date,
+                    "media": default_media,
+                    "name": nm,
+                    "dept": final_dept,
+                    "rank_title": final_rank,
+                    "action_type": cur_action,
+                    "note": _normalize_arrows(note_txt),
+                }
+            )
+            continue
+
+        # B) 이투데이형: [대상자(이름 직급 또는 이름직급), 現, 命, 비고]
         et_nm, et_rk = _split_name_and_rank_cell(cells[0])
-        if (mode == "etoday" and et_nm) or (len(cells) >= 3 and et_nm and not cells[1].startswith(("면 ", "명 "))):
+        if (mode == "etoday" and et_nm) or (len(cells) >= 3 and et_nm):
             prev_role = cells[1] if len(cells) > 1 else ""
             new_role = cells[2] if len(cells) > 2 else ""
             note = cells[3] if len(cells) > 3 else ""
             dept, rank = split_dept_and_rank(new_role, et_rk)
-            act = "전보·보직" if any(k in new_role for k in ("부장", "팀장", "국장", "실장", "데스크")) else default_action
+            act = "전보·보직" if any(k in new_role for k in ("부장", "팀장", "국장", "실장", "데스크")) else cur_action
             note_parts = []
             if prev_role and prev_role != "-":
                 note_parts.append(f"{prev_role} → {new_role}")
@@ -1043,10 +1225,6 @@ def _parse_table_lines(
                     "note": _normalize_arrows(" · ".join(note_parts)),
                 }
             )
-            continue
-
-        # 1B) 세계일보/사내공지형: [-직급 | 성명 | 면/명 보직] (면/명 전담 패스에서 처리하도록 건너뜀)
-        if any(c.startswith(("면 ", "명 ")) for c in cells):
             continue
 
         # 2) 한국일보형 / 일반 다열 표: 행 내부에서 성명 셀 탐색
